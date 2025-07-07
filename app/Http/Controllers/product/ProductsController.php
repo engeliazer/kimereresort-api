@@ -1,0 +1,260 @@
+<?php
+
+namespace App\Http\Controllers\product;
+
+use App\Http\Controllers\common\BaseController;
+use App\Models\DataValidation;
+use App\Models\product\Product;
+use App\Models\product\ProductCategory;
+use App\Models\stock\StockTransactions;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+
+class ProductsController extends BaseController
+{
+    /**
+     * Display a listing of the resource.
+     *
+     * @return Response
+     */
+    public function index()
+    {
+        //
+    }
+
+    public function productsPerStore($id): JsonResponse
+    {
+        //get categories using store id
+        $store = DB::table('service_centers')->where('id', '=', $id)->first();
+        $categories = DB::table('products')
+            ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
+            ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
+            ->select('products.*', 'product_categories.name as category_name')
+            ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
+        if ($categories) {
+            $result = ['status' => 101, 'message' => 'Products Retrieved Successfully', 'products' => $categories];
+            return $this->sendResponse($result, 'Products Retrieved Successfully', 201);
+        }
+        $result = ['status' => 103, 'message' => 'Error Retrieving Categories',];
+        return $this->sendResponse($result, 'Error Retrieving Categories', 201);
+    }
+
+    public function unApprovedCategories($id): JsonResponse
+    {
+        //get categories using store id
+        $categories = Product::where('store_id', $id)->where('status', 0)->get();
+        if ($categories) {
+            $result = ['status' => 101, 'message' => 'Categories Retrieved Successfully', 'categories' => $categories];
+            return $this->sendResponse($result, 'Categories Retrieved Successfully', 201);
+        }
+        $result = ['status' => 103, 'message' => 'Error Retrieving Categories',];
+        return $this->sendResponse($result, 'Error Retrieving Categories', 201);
+    }
+
+
+    /**
+     * Store a newly created resource in storage.
+     *
+     * @param Request $request
+     * @return JsonResponse
+     */
+    public function store(Request $request): JsonResponse
+    {
+        //Create Category using the request data
+//        validate the request using DataValidation model
+
+        $validation = DataValidation::validate($request->all(), //            get the validation rules from the fillables of the model
+
+            ['name' => 'required|string', 'description' => 'required|string', 'category_id' => 'required|integer', 'purchase_price' => 'nullable|numeric', 'unit_of_measure' => 'required|string', 'created_by' => 'required|integer', 'updated_by' => 'nullable|integer',]);
+//        if not valid, return error messages
+        if (!$validation['status']) {
+            return $this->sendResponse($validation, 'Validation Error', 400);
+        } else {
+
+//            if valid, create the product using products model
+//            prepare the details into a variable
+            DB::beginTransaction();
+
+            $details = ['name' => $request->name, 'description' => $request->description, 'category_id' => $request->category_id, 'measure_id' => $request->unit_of_measure, 'created_by' => $request->created_by, 'updated_by' => $request->updated_by, 'store_id' => $request->store_id, 'current_purchase_price' => $request->current_purchase_price];
+            if ($product = Product::create($details)) {
+
+//                Log the activity using ActivityLog model
+                $category = ProductCategory::find($request->category_id)->toArray();
+//                $log = ActivityLog::createActivityLog($product->id, 'Created Category - ' . $request->name, 'Create Product', $category['store_id'], $request->created_by);
+//                Update StockTransactions
+                $details = ['product_id' => $product->id, 'store_id' => $category['store_id'], 'quantity' => 1, 'purchase_price' => 0, 'max_discount' => 0, 'taxable' => 0, 'tax_rate' => 0, 'created_by' => $request->created_by, 'batch_id' => $product->id . '-00000000' . '-0000'];
+
+                if ($category['business_type'] != 'Products') {
+                    if (StockTransactions::addToCurrentStock($details)) {
+                        if (StockTransactions::initializeStockStatus($details)) {
+                            DB::commit();
+                        } else {
+                            $result = ['status' => 103, 'message' => 'Error Creating Product Transaction',];
+                            DB::rollBack();
+                            return $this->sendResponse($result, 'Error Creating Product Transaction', 201);
+                        }
+
+                    } else {
+                        $result = ['status' => 103, 'message' => 'Error Creating Service Product Transaction',];
+                        DB::rollBack();
+                        return $this->sendResponse($result, 'Error Creating Service Product Transaction', 201);
+
+                    }
+
+                } else {
+
+//                    if (StockTransactions::logStockTransaction($product->id, $category['store_id'], 'IN', $request->quantity, 'New Product', $request->created_by, true)) {
+                    if (StockTransactions::initializeStockStatus($details)) {
+                        DB::commit();
+                    }
+
+                }
+                $result = ['status' => 100, 'message' => 'Product Created Successfully',];
+                return $this->sendResponse($result, 'Product Created Successfully', 201);
+            }
+//            Return error message
+            $result = ['status' => 103, 'message' => 'Error Creating Product',];
+            return $this->sendResponse($result, 'Error Creating Product', 201);
+
+        }
+    }
+
+//    save image
+
+
+    /**
+     * Show the form for creating a new resource.
+     *
+     * @return Response
+     */
+    public function create()
+    {
+        //
+    }
+
+    /**
+     * Display the specified resource.
+     *
+     * @param int $id
+     * @return JsonResponse
+     */
+    public function show($id): JsonResponse
+    {
+        //Get product details using id
+        $product = Products::find($id);
+        if ($product) {
+            $result = ['status' => 101, 'message' => 'Product Retrieved Successfully', 'product' => $product];
+            return $this->sendResponse($result, 'Product Retrieved Successfully', 201);
+        }
+        $result = ['status' => 103, 'message' => 'Error Retrieving Product',];
+        return $this->sendResponse($result, 'Error Retrieving Product', 201);
+    }
+
+    /**
+     * Show the form for editing the specified resource.
+     *
+     * @param int $id
+     * @return Response
+     */
+    public function edit($id)
+    {
+        //
+    }
+
+    /**
+     * Update the specified resource in storage.
+     *
+     * @param Request $request
+     * @param int $id
+     * @return JsonResponse
+     */
+    public function update(Request $request, $id): JsonResponse
+    {
+        // Fetch the existing Category
+        $product = Product::find($id);
+
+        if (!$product) {
+            // Handle the case where the category with the given ID is not found
+            return $this->sendResponse(['status' => 404, 'message' => 'Product not found'], 100);
+        }
+
+        // Store the current details for logging
+        $oldDetails = $product->toArray();
+
+        // Initialize an array of fields to exclude
+        $excludeFields = ['created_at', 'created_by'];
+
+        // Exclude additional fields as needed
+        // $excludeFields[] = 'field1';
+        // $excludeFields[] = 'field2';
+
+        // Update the category with the new details, excluding specified fields
+        $product->update($request->except($excludeFields));
+
+        // Fetch the updated category details
+        $newDetails = $product->fresh()->toArray();
+
+        // Log the activity using ActivityLog model with the new values
+        $category = ProductCategory::find($newDetails['category_id'])->toArray();
+//        $log = ActivityLog::createActivityLog($id, 'Updated Product - ' . $newDetails['name'], $newDetails['status'] == 1 ? 'Approved Category' : 'Update Category', $category['store_id'], $newDetails['updated_by']);
+
+//        if old quantity is not equal to new quantity, update stock with the difference
+//        if ($oldDetails['quantity'] != $newDetails['quantity']) {
+//            $difference = $newDetails['quantity'] - $oldDetails['quantity'];
+////            ensure difference is positive
+//            $stock = StockTransactions::logStockTransaction($id, $category['store_id'], $difference > 0 ? 'IN' : 'OUT', abs($difference), 'Update Product', $newDetails['updated_by']);
+//        }
+
+        $result = ['status' => 100, 'message' => 'Product Updated Successfully'];
+        return $this->sendResponse($result, 'Product Updated Successfully', 201);
+    }
+
+
+    /**
+     * Remove the specified resource from storage.
+     *
+     * @param int $id
+     * @return Response
+     */
+    public function destroy($id)
+    {
+        //
+    }
+    function getStoreProductPortfolio(Request $request): JsonResponse
+    {
+        $storeId = $request->storeId;
+        $productId = $request->productId;
+        $fromDate = $request->fromDate;
+        $toDate = $request->toDate;
+        $portfolio = DB::table('vw_product_store_portfolio')
+            ->select([
+                'id',
+                'product_id',
+                'product_name',
+                'category_name',
+                'from_store',
+                'to_store',
+                'store_id',
+                'movement_date',
+                'activity',
+                'description',
+                'quantity',
+                'previous_quantity',
+                'new_quantity',
+                'created_by'
+            ])
+            ->where('product_id', $productId)
+            ->where('store_id', $storeId)
+            ->whereBetween('movement_date', [$fromDate, $toDate])
+            ->orderBy('id','desc')
+            ->get();
+
+        $title = 'Product Store Portfolio between ' . $fromDate . ' and ' . $toDate;
+
+        $result = ['status' => 100, 'message' => 'Product Store Portfolio Retrieved Successfully', 'portfolio' => $portfolio,'title' => $title];
+        return $this->sendResponse($result, 'Product Store Portfolio Retrieved Successfully', 100);
+    }
+
+}

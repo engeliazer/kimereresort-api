@@ -1,0 +1,397 @@
+<?php
+
+namespace App\Http\Controllers\purchase;
+
+use App\Http\Controllers\common\BaseController;
+use App\Models\common\Approval;
+use App\Models\purchase\ProductPurchase;
+use App\Models\purchase\ProductPurchaseDetail;
+use App\Models\purchase\PurchaseRequest;
+use App\Models\sales\OrderDetails;
+use App\Models\sales\Orders;
+use App\Models\stock\StockMovement;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class ProductPurchaseController extends BaseController
+{
+    /**
+     * Display a listing of the resource.
+     */
+    public function index()
+    {
+        //
+    }
+
+    public function storeProductPurchases(string $id): JsonResponse
+    {
+        $productPurchases = ProductPurchase::where('store_id', $id)->whereNot('status', 'APPROVED')->orderBy('id', 'desc')->get();
+
+        if ($productPurchases->count() > 0) {
+            return $this->sendResponse(['purchases' => $productPurchases, 'status' => 100], 200);
+        } else {
+            return $this->sendError('No Product Purchases found', 404);
+        }
+    }
+
+    public function initiatedProductPurchases(string $id): JsonResponse
+    {
+        $productPurchases = ProductPurchase::where('store_id', $id)->where('status', 'INITIATED')->orderBy('id', 'desc')->get();
+
+        if ($productPurchases->count() > 0) {
+            return $this->sendResponse(['purchases' => $productPurchases, 'status' => 100], 200);
+        } else {
+            return $this->sendError('No Product Purchases found', 404);
+        }
+    }
+
+    public function verifiedProductPurchases(string $id): JsonResponse
+    {
+        $productPurchases = ProductPurchase::join('users', 'product_purchases.created_by', '=', 'users.id')->select('product_purchases.*', DB::raw('CONCAT(users.first_name," ", users.last_name) as created_by'))->
+        where('product_purchases.store_id', $id)->where('product_purchases.status', 'VERIFIED')->orderBy('product_purchases.id', 'desc')->get();
+
+        if ($productPurchases->count() > 0) {
+            return $this->sendResponse(['purchases' => $productPurchases, 'status' => 100], 200);
+        } else {
+            return $this->sendError('No Product Purchases found', 404);
+        }
+    }
+
+    public function completedProductPurchases(string $id): JsonResponse
+    {
+        $productPurchases = ProductPurchase::join('users', 'product_purchases.created_by', '=', 'users.id')
+            ->select('product_purchases.*', DB::raw('CONCAT(users.first_name," ", users.last_name) as created_by'))
+            ->where('product_purchases.store_id', $id)
+            ->where('product_purchases.status', 'COMPLETED')
+            ->orderBy('product_purchases.id', 'desc')->get();
+
+        if ($productPurchases->count() > 0) {
+            return $this->sendResponse(['purchases' => $productPurchases, 'status' => 100], 200);
+        } else {
+            return $this->sendError('No Product Purchases found', 404);
+        }
+    }
+
+    public function productPurchaseDetails(string $id): JsonResponse
+    {
+        $productPurchaseDetails = DB::table('vw_product_purchase_details')->where('product_purchase_id', '=', $id)->get();
+        $productPurchaseSummary = DB::table('vw_product_purchases')->where('id', '=', $id)->first();
+        $approvals = Approval::where('id', $id)->where('process_name', 'PRODUCT PURCHASE')->get();
+
+        if ($productPurchaseDetails->count() > 0) {
+            return $this->sendResponse(['details' => $productPurchaseDetails, 'summary' => $productPurchaseSummary, 'approvals' => $approvals, 'status' => 100], 200);
+        } else {
+            return $this->sendResponse(['status' => 103, 'message' => 'No details found'], 200);
+
+        }
+
+
+    }
+
+    /**
+     * Show the form for creating a new resource.
+     */
+    public function create()
+    {
+        //
+    }
+
+    /**
+     * Store a newly created resource in storage.
+     */
+    public function store(Request $request)
+    {
+        //Create a new product purchase using product purchase model, then create a new product purchase detail using product purchase detail model. Use Database Transactions to ensure that both the product purchase and product purchase detail are created successfully. If any of the two fails, rollback the transaction.
+
+        $productPurchaseModel = new ProductPurchase();
+        $referenceNo = ProductPurchase::createReferenceNo($request->purchase_request_id);
+
+        $productPurchaseData = [
+            'store_id' => $request->store_id,
+            'purchase_request_id' => $request->purchase_request_id,
+            'reference_no' => $referenceNo,
+            'amount' => $request->amount,
+            'description' => $request->description ? $request->description : $referenceNo,
+            'purchase_date' => $request->purchase_date,
+            'status' => 'INITIATED',
+            'created_by' => $request->created_by,
+            'updated_by' => $request->updated_by
+        ];
+
+        DB::beginTransaction();
+
+        if ($productPurchaseModel->fill($productPurchaseData)->save()) {
+
+
+            $productsList = $request->products;
+
+
+            foreach ($productsList as $product) {
+                $productPurchaseDetailModel = new ProductPurchaseDetail();
+                $productPurchaseDetailData = [
+                    'product_purchase_id' => $productPurchaseModel->id,
+                    'product_id' => $product['product_id'] == 0 ? 536 : $product['product_id'],
+                    'quantity' => $product['quantity'],
+                    'price' => $product['price'],
+                    'amount' => $product['amount'],
+                    'created_by' => $request->created_by,
+                    'updated_by' => $request->updated_by
+                ];
+
+                if (!$productPurchaseDetailModel->fill($productPurchaseDetailData)->save()) {
+                    DB::rollBack();
+                    return $this->sendResponse('Product Purchase Detail failed', 100);
+                }
+            }
+
+            DB::commit();
+            return $this->sendResponse(['status' => 101, 'message' => 'Product Purchase created successfully', 'id' => $productPurchaseModel->id], 200);
+
+        } else {
+            DB::rollBack();
+            return $this->sendError('Product Purchase not created', 400);
+
+        }
+
+    }
+
+    /**
+     * Display the specified resource.
+     */
+    public
+    function show(string $id)
+    {
+        //
+    }
+
+    /**
+     * Show the form for editing the specified resource.
+     */
+    public
+    function edit(string $id)
+    {
+        //
+    }
+
+    /**
+     * Update the specified resource in storage.
+     */
+    public
+    function update(Request $request, string $id)
+    {
+        //
+        //Update stock requisition status using StockRequisition model
+
+        DB::beginTransaction();
+        $productPurchase = ProductPurchase::find($id);
+        $prevPurchase = ProductPurchase::find($id);
+
+        if (!$productPurchase) {
+            DB::rollBack();
+            return $this->sendResponse(['status' => 103, 'message' => 'Product purchase not found'], 'Product purchase not found', 100);
+        }
+
+        $updates = [
+            'status' => $request->status == 'APPROVED' ? 'COMPLETED' : $request->status,
+            'updated_by' => $request->updated_by
+        ];
+
+        $approvalDetails = [
+            'store_id' => $prevPurchase->store_id,
+            'process_name' => 'PRODUCT PURCHASE',
+            'process_id' => $id,
+            'description' => $request->description,
+            'previous_status' => $productPurchase->status,
+            'status' => $request->status == 'APPROVED' ? 'COMPLETED' : $request->status,
+            'created_by' => $request->updated_by,
+            'updated_by' => $request->updated_by
+        ];
+
+        $stockSessionId = DB::table('stock_sessions')
+            ->whereNot('status', '=', 'VERIFIED')
+            ->where('store_id', '=', $prevPurchase->store_id)
+            ->first()
+            ->id;
+
+
+        if ($productPurchase->update($updates)) {
+
+//            Save approval details using approval model
+            $approval = new Approval();
+            if ($approval->fill($approvalDetails)) {
+
+                if ($approval->save()) {
+
+
+                    if ($request->status == 'APPROVED') {
+                        $completePurchaseRequest = $this->markPurchaseRequestCompleted($prevPurchase->purchase_request_id);
+
+                        $totalAmount = ProductPurchaseDetail::where('product_purchase_id', $id)->where('product_id', 536)->sum('amount');
+
+                        if ($totalAmount > 0) {
+//                        Update stock movement
+                            $date = Carbon::now();
+                            $parsedDate = Carbon::parse($date);
+//                        get stock session id
+
+
+                            $orderNumber = Orders::createOrderNumber($prevPurchase->store_id, 1);
+                            $orderSummaryDetails = [
+                                'customer_id' => 1,
+                                'store_id' => $prevPurchase->store_id,
+                                'order_date' => $parsedDate,
+                                'total_amount' => $totalAmount,
+                                'created_by' => $request->updated_by,
+                                'order_number' => $orderNumber,
+                                'status' => 'COMPLETED',
+                                'stock_session_id' => $stockSessionId,
+                            ];
+
+                            $order = new Orders();
+
+                            if ($order->fill($orderSummaryDetails)->save()) {
+
+                                $items = [
+                                    'order_id' => $order->id,
+                                    'product_id' => 536,
+                                    'quantity' => 1,
+                                    'unit_price' => $totalAmount,
+                                    'subtotal' => $totalAmount,
+                                    'created_by' => $request->updated_by,
+                                    'description' => 'Refund of unspent amount IRO: ' . $prevPurchase->reference_no,
+                                    'discount_rate' => 0,
+                                ];
+                                $orderDetails = new OrderDetails();
+
+                                if ($orderDetails->fill($items)->save()) {
+
+                                    $updates = ['status' => 'COMPLETED', 'updated_by' => $request->updated_by];
+
+                                    $updateStatus = Orders::completeOrder($updates, $order->id);
+
+
+                                    $stockSession = DB::table('stock_sessions')->where('store_id', $prevPurchase->store_id)->whereNot('status', 'VERIFIED')->first();
+
+                                    $productPurchaseDetails = ProductPurchaseDetail::where('product_purchase_id', $id)->get();
+                                    $date = Carbon::now();
+                                    $parsedDate = Carbon::parse($date);
+
+                                    foreach ($productPurchaseDetails as $productPurchaseDetail) {
+                                        $details = [
+                                            'product_id' => $productPurchaseDetail->product_id,
+                                            'from_store_id' => 1,
+                                            'to_store_id' => $prevPurchase->store_id,
+                                            'quantity' => $productPurchaseDetail->quantity,
+                                            'activity' => 'Product Purchase',
+                                            'description' => 'Product Purchase',
+                                            'movement_date' => $parsedDate,
+                                            'created_by' => $request->updated_by,
+                                            'stock_session_id' => $stockSession ? $stockSession->id : 0,
+                                        ];
+
+                                        $clearedStock = StockMovement::saveMovement($details, false, 'Purchase Completed', 'Addition');
+                                        if (!$clearedStock) {
+                                            DB::rollBack();
+                                            return ['status' => 103, 'message' => 'Sales details not saved'];
+                                        }
+                                    }
+
+
+                                    DB::commit();
+                                    if ($updateStatus['status'] == 100) {
+                                        $result = ['status' => 100, 'message' => 'Approval submitted successfully'];
+                                        return $this->sendResponse($result, 'Approval submitted successfully', 100);
+                                    } else {
+                                        return $this->sendResponse($updateStatus, 'Order updated failed', 200);
+                                    }
+
+                                } else {
+                                    DB::rollBack();
+                                }
+                            } else {
+                                DB::rollBack();
+                                return $this->sendResponse([], 'Lease committed successfully', 100);
+                            }
+                        } else {
+
+                            $stockSession = DB::table('stock_sessions')->where('store_id', $prevPurchase->store_id)->whereNot('status', 'VERIFIED')->first();
+
+                            $productPurchaseDetails = ProductPurchaseDetail::where('product_purchase_id', $id)->get();
+                            $date = Carbon::now();
+                            $parsedDate = Carbon::parse($date);
+
+                            foreach ($productPurchaseDetails as $productPurchaseDetail) {
+                                $details = [
+                                    'product_id' => $productPurchaseDetail->product_id,
+                                    'from_store_id' => 1,
+                                    'to_store_id' => $prevPurchase->store_id,
+                                    'quantity' => $productPurchaseDetail->quantity,
+                                    'activity' => 'Product Purchase',
+                                    'description' => 'Product Purchase',
+                                    'movement_date' => $parsedDate,
+                                    'created_by' => $request->updated_by,
+                                    'stock_session_id' => $stockSession ? $stockSession->id : 0,
+                                ];
+
+                                $clearedStock = StockMovement::saveMovement($details, false, 'Purchase Completed', 'Addition');
+                                if (!$clearedStock) {
+                                    DB::rollBack();
+                                    return ['status' => 103, 'message' => 'Sales details not saved'];
+                                }
+                            }
+                        }
+
+                        DB::commit();
+                        return $this->sendResponse(['status' => 101, 'message' => 'Stock requisition updated successfully'], 'Stock requisition updated successfully', 101);
+
+                    } else {
+                        if ($request->status == 'REJECTED') {
+//                            Delete from product_purchase_details where product_purchase_details = $id
+//                            return $this->sendResponse(['status' => 101, 'message' => $id], 'Stock requisition updated successfully', 101);
+
+                            ProductPurchaseDetail::where('product_purchase_id', $id)->delete();
+                        }
+                        DB::commit();
+                        return $this->sendResponse(['status' => 101, 'message' => 'Stock requisition updated successfully'], 'Stock requisition updated successfully', 101);
+                    }
+                } else {
+                    DB::rollBack();
+                    return $this->sendResponse(['status' => 103, 'message' => 'Stock requisition approvals details failed'], 'Stock requisition update failed', 103);
+                }
+            }
+            DB::rollBack();
+            return $this->sendResponse(['status' => 103, 'updates' => $updates, 'message' => 'Stock requisition approval details update failed'], 'Stock requisition update failed', 103);
+
+        } else {
+            DB::rollBack();
+            return $this->sendResponse(['status' => 103, 'updates' => $updates, 'message' => 'Stock requisition approval update failed'], 'Stock requisition update failed', 103);
+        }
+    }
+
+    protected function markPurchaseRequestCompleted($id): bool
+    {
+        $purchaseRequest = PurchaseRequest::find($id);
+        $updates = [
+            'status' => 'COMPLETED',
+            'updated_by' => auth()->user()->id
+        ];
+
+        if ($purchaseRequest->update($updates)) {
+            return true;
+        } else {
+            return false;
+        }
+
+    }
+
+    /**
+     * Remove the specified resource from storage.
+     */
+    public
+    function destroy(string $id)
+    {
+        //
+    }
+}
