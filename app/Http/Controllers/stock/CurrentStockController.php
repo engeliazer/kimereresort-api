@@ -143,7 +143,9 @@ class CurrentStockController extends BaseController
     public function salesStockSummary($id): JsonResponse
     {
 //       Query current stock summary from view current_stock_summary
-        $salesStockSummary = DB::table('sales_stock_summary')->where('store_id', '=', $id)->get();
+        $salesStockSummary = DB::table('sales_stock_summary')
+            ->where('store_id', '=', $id)
+            ->get();
         if ($salesStockSummary) {
             $result = ['status' => 100, 'message' => 'Current Stock Summary Retrieved Successfully', 'stock' => $salesStockSummary];
             return $this->sendResponse($result, 'Current Stock Summary Retrieved Successfully', 201);

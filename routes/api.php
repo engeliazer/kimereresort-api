@@ -25,7 +25,7 @@ include __DIR__ . '/apis/dashboardApi.php';
 // Include products routes
 include __DIR__ . '/apis/productsApi.php';
 // Include stock routes
-//include __DIR__ . '/apis/stockApi.php';
+include __DIR__ . '/apis/stockApi.php';
 // Include accounting routes
 //include __DIR__ . '/apis/accountingApi.php';
 // Include subscribers routes

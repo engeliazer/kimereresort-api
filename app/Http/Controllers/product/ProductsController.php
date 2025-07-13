@@ -10,6 +10,7 @@ use App\Models\stock\StockTransactions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class ProductsController extends BaseController
@@ -22,23 +23,50 @@ class ProductsController extends BaseController
     public function index()
     {
         //
-    }
+    } 
 
-    public function productsPerStore($id): JsonResponse
+    public function productsPerStore(Request $request, $id): JsonResponse
     {
-        //get categories using store id
+        $classification = $request->classification;
+        $classifications = DB::table('product_classifications')->get();
+
         $store = DB::table('service_centers')->where('id', '=', $id)->first();
-        $categories = DB::table('products')
-            ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
-            ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
-            ->select('products.*', 'product_categories.name as category_name')
-            ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
-        if ($categories) {
-            $result = ['status' => 101, 'message' => 'Products Retrieved Successfully', 'products' => $categories];
+
+        if ($classification !== null && $classification !== '' && $classification !== 'null') {
+
+            if ($classification == 'unclassified') {
+                $products = DB::table('products')
+                    ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
+                    ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
+                    ->join('product_classifications', 'products.classification_id', '=', 'product_classifications.id','left')
+                    ->select('products.*', 'product_categories.name as category_name', 'product_classifications.name as classification_name')
+                    ->where('products.classification_id', '=', null)
+                    ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
+            } else {
+                $products = DB::table('products')
+                    ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
+                    ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
+                    ->join('product_classifications', 'products.classification_id', '=', 'product_classifications.id','left')
+                    ->select('products.*', 'product_categories.name as category_name', 'product_classifications.name as classification_name')
+                    ->where('products.classification_id', '=', $classification)
+                    ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
+            }
+        } else {
+            $products = DB::table('products')
+                ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
+                ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
+                ->join('product_classifications', 'products.classification_id', '=', 'product_classifications.id','left')
+                ->select('products.*', 'product_categories.name as category_name', 'product_classifications.name as classification_name')
+                ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
+        } 
+
+
+        if ($products) {
+            $result = ['status' => 101, 'message' => 'Products Retrieved Successfully', 'products' => $products,'classifications' => $classifications];
             return $this->sendResponse($result, 'Products Retrieved Successfully', 201);
         }
-        $result = ['status' => 103, 'message' => 'Error Retrieving Categories',];
-        return $this->sendResponse($result, 'Error Retrieving Categories', 201);
+        $result = ['status' => 103, 'message' => 'Error Retrieving Products',];
+        return $this->sendResponse($result, 'Error Retrieving Products', 201);
     }
 
     public function unApprovedCategories($id): JsonResponse
@@ -164,6 +192,62 @@ class ProductsController extends BaseController
     }
 
     /**
+     * Update product classifications
+     */
+    public function updateClassifications(Request $request): JsonResponse
+    {
+        try {
+            // Validate request
+            $request->validate([
+                'product_ids' => 'required|array|min:1',
+                'product_ids.*' => 'required|integer|exists:products,id',
+                'classification_id' => 'required|integer|exists:product_classifications,id'
+            ]);
+
+            $productIds = $request->product_ids;
+            $classificationId = $request->classification_id;
+            $updatedBy = Auth::id();
+
+            // Update products with new classification
+            $updated = DB::table('products')
+                ->whereIn('id', $productIds)
+                ->update([
+                    'classification_id' => $classificationId,
+                    'updated_by' => $updatedBy,
+                    'updated_at' => now()
+                ]);
+
+            if ($updated) {
+                return $this->sendResponse([
+                    'status' => 100,
+                    'message' => 'Product classifications updated successfully',
+                    'updated_count' => $updated,
+                    'classification_id' => $classificationId
+                ], 'Product classifications updated successfully', 100);
+            } else {
+                return $this->sendResponse([
+                    'status' => 500,
+                    'message' => 'Failed to update product classifications'
+                ], 'Failed to update product classifications', 500);
+            }
+
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return $this->sendResponse([
+                'status' => 400,
+                'message' => 'Validation failed',
+                'errors' => $e->errors()
+            ], 'Validation failed', 400);
+
+        } catch (\Exception $e) {
+            return $this->sendResponse([
+                'status' => 500,
+                'message' => 'Error updating product classifications',
+                'error' => $e->getMessage()
+            ], 'Error updating product classifications', 500);
+        }
+    }
+
+    /**
      * Update the specified resource in storage.
      *
      * @param Request $request
@@ -222,6 +306,7 @@ class ProductsController extends BaseController
     {
         //
     }
+
     function getStoreProductPortfolio(Request $request): JsonResponse
     {
         $storeId = $request->storeId;
@@ -248,12 +333,12 @@ class ProductsController extends BaseController
             ->where('product_id', $productId)
             ->where('store_id', $storeId)
             ->whereBetween('movement_date', [$fromDate, $toDate])
-            ->orderBy('id','desc')
+            ->orderBy('id', 'desc')
             ->get();
 
         $title = 'Product Store Portfolio between ' . $fromDate . ' and ' . $toDate;
 
-        $result = ['status' => 100, 'message' => 'Product Store Portfolio Retrieved Successfully', 'portfolio' => $portfolio,'title' => $title];
+        $result = ['status' => 100, 'message' => 'Product Store Portfolio Retrieved Successfully', 'portfolio' => $portfolio, 'title' => $title];
         return $this->sendResponse($result, 'Product Store Portfolio Retrieved Successfully', 100);
     }
 

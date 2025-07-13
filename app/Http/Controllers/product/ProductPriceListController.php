@@ -24,6 +24,96 @@ class ProductPriceListController extends BaseController
         //
     }
 
+    public function pendingStorePriceList($storeId): JsonResponse
+    {
+        $subscriber = ServiceCenter::storeSubscriber($storeId);
+        $subscriberId = $subscriber->id;
+        $serviceCenters = DB::table('service_centers')
+            ->where('service_centers.subscriber_id', '=', $subscriber->id)
+            ->whereExists(function ($query) {
+                $query->select(DB::raw(1))
+                    ->from('product_categories')
+                    ->join('products', 'products.category_id', '=', 'product_categories.id')
+                    ->leftJoin('product_price_lists', function ($join) {
+                        $join->on('product_price_lists.product_id', '=', 'products.id')
+                            ->on('product_price_lists.service_center_id', '=', 'service_centers.id');
+                    })
+                    ->whereNull('product_price_lists.id');
+            })
+            ->get();
+
+        $productCategories = DB::table('product_categories')
+            ->crossJoin('service_centers')
+            ->leftJoin('products', 'products.category_id', '=', 'product_categories.id')
+            ->leftJoin('product_price_lists', function ($join) {
+                $join->on('product_price_lists.product_id', '=', 'products.id')
+                    ->on('product_price_lists.service_center_id', '=', 'service_centers.id');
+            })
+            ->where('service_centers.id', $storeId) // ✅ specific store
+            ->whereNull('product_price_lists.id')
+            ->select('product_categories.id', 'product_categories.name')
+            ->orderBy('product_categories.name')
+            ->distinct()
+            ->get();
+
+//        $products = DB::table('products')
+//            ->join('service_centers', function ($join) use ($subscriberId) {
+//                $join->on('service_centers.id', '=', 'products.store_id')
+//                    ->where('service_centers.subscriber_id', '=', $subscriberId);
+//            })
+//            ->whereNotExists(function ($query) {
+//                $query->select(DB::raw(1))
+//                    ->from('product_price_lists')
+//                    ->whereColumn('product_price_lists.product_id', 'products.id');
+//            })
+//            ->select('products.id', 'products.name', 'products.category_id as categoryId')
+//            ->get();
+
+        $products = DB::table('products')
+            ->join('product_classifications', 'product_classifications.id', '=', 'products.classification_id','left')
+            ->join('service_centers', function ($join) use ($subscriberId) {
+                $join->on('service_centers.id', '=', 'products.store_id')
+                    ->where('service_centers.subscriber_id', '=', $subscriberId);
+            })
+            ->leftJoin('product_price_lists', function ($join) use ($storeId) {
+                $join->on('product_price_lists.product_id', '=', 'products.id')
+                    ->where('product_price_lists.service_center_id', '=', $storeId);
+            })
+            ->whereNull('product_price_lists.id') // 👈 only where pricing is missing in that store
+            ->select('products.id', 'products.name', 'products.category_id as categoryId','service_centers.name as store_name','product_classifications.name as classification_name')
+            ->get();
+
+
+//        $productPrices = DB::table('product_price_lists')
+//            ->join('service_centers', 'service_centers.id', '=', 'product_price_lists.service_center_id')
+//            ->join('product_categories', 'product_categories.id', '=', 'product_price_lists.category_id')
+//            ->join('products', 'products.id', '=', 'product_price_lists.product_id')
+//            ->where('service_centers.subscriber_id', '=', $subscriberId)
+//            ->select(
+//                'products.id as product_id',
+//                'products.name as product_name',
+//                'products.description as product_description',
+//                'product_categories.name as category_name',
+//                'service_centers.name as center_name',
+//                'product_price_lists.price as price',
+//                'product_price_lists.id as id',
+//            )
+//            ->get();
+
+        $result = ['status' => 100, 'message' => 'Pending Prices Retrieved Successfully',
+            'pending_price' => [
+                'service_centers' => $serviceCenters,
+                'product_categories' => $productCategories,
+                'products' => $products,
+//                'product_prices' => $productPrices
+            ]
+        ];
+
+        return $this->sendResponse($result, 'Current Stock Details Retrieved Successfully', 201);
+
+
+    }
+
     public function pendingPriceList($storeId): JsonResponse
     {
         $subscriber = ServiceCenter::storeSubscriber($storeId);

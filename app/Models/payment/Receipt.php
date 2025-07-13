@@ -19,5 +19,6 @@ class Receipt extends Model
         'description',
         'created_by',
         'updated_by',
+        'stock_session_id'
     ];
 }

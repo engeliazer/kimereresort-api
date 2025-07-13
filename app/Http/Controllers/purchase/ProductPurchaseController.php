@@ -27,7 +27,10 @@ class ProductPurchaseController extends BaseController
 
     public function storeProductPurchases(string $id): JsonResponse
     {
-        $productPurchases = ProductPurchase::where('store_id', $id)->whereNot('status', 'APPROVED')->orderBy('id', 'desc')->get();
+        $productPurchases = DB::table('vw_product_purchases')
+            ->where('store_id', $id)
+            ->whereNot('status', 'APPROVED')
+            ->orderBy('id', 'desc')->get();
 
         if ($productPurchases->count() > 0) {
             return $this->sendResponse(['purchases' => $productPurchases, 'status' => 100], 200);
@@ -78,7 +81,9 @@ class ProductPurchaseController extends BaseController
     {
         $productPurchaseDetails = DB::table('vw_product_purchase_details')->where('product_purchase_id', '=', $id)->get();
         $productPurchaseSummary = DB::table('vw_product_purchases')->where('id', '=', $id)->first();
-        $approvals = Approval::where('id', $id)->where('process_name', 'PRODUCT PURCHASE')->get();
+        $approvals = DB::table('vw_approvals')->where('process_id', '=', $id)
+            ->where('process_name', 'PRODUCT PURCHASE')
+            ->get();
 
         if ($productPurchaseDetails->count() > 0) {
             return $this->sendResponse(['details' => $productPurchaseDetails, 'summary' => $productPurchaseSummary, 'approvals' => $approvals, 'status' => 100], 200);

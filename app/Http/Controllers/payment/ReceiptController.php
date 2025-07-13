@@ -115,8 +115,8 @@ class ReceiptController extends BaseController
         
         $receipts = DB::table('vw_receipts')
             ->where('subscriber_id', '=', $store->subscriber_id)
-            ->where('stock_date', '>=', $request->fromDate)
-            ->where('stock_date', '<=', $request->toDate)
+            ->where('receipt_date', '>=', $request->fromDate)
+            ->where('receipt_date', '<=', $request->toDate)
             ->get();
             
         // Add editable flag to each receipt
@@ -124,7 +124,7 @@ class ReceiptController extends BaseController
             $receipt->editable = $receipt->stock_date >= $currentStockDate;
             return $receipt;
         });
-        
+
         $title = 'Received Payments between '.$request->fromDate .' and '.$request->toDate;
 
         $result = [
@@ -235,7 +235,7 @@ class ReceiptController extends BaseController
     public function update(Request $request, string $id): JsonResponse
     {
         try {
-            // Validate request
+            // Validate request 
             $request->validate([
                 'store_id' => 'required|integer|exists:service_centers,id'
             ]);

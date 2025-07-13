@@ -34,5 +34,4 @@ Route::prefix('stock')->middleware('auth:sanctum')->group(function () {
 //    get product batches
     Route::get('product-batches/{id}', [StockController::class, 'getProductBatches']);
 
-
 });

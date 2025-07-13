@@ -11,6 +11,7 @@ use App\Http\Controllers\stock\CurrentStockController;
 use App\Http\Controllers\stock\RequestStockController;
 use App\Http\Controllers\stock\StockMovementController;
 use App\Http\Controllers\stock\StockSessionController;
+use App\Http\Controllers\stock\StockTakingController;
 use App\Http\Controllers\vendors\VendorsController;
 use Illuminate\Support\Facades\Route;
 
@@ -41,6 +42,9 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
 //    Products per store id
     Route::get('store-products/{id}', [ProductsController::class, 'productsPerStore']);
 
+//    Update product classifications
+    Route::post('update-classifications', [ProductsController::class, 'updateClassifications']);
+
 //    Units of Measure
     Route::resource('units-of-measure', UnitOfMeasureController::class);
 
@@ -69,6 +73,7 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
 
 //    get pending product prices
     Route::get('store-pending-price-product/{storeId}', [ProductPriceListController::class, 'pendingPriceList']);
+    Route::get('pending-store-price-product/{storeId}', [ProductPriceListController::class, 'pendingStorePriceList']);
     Route::get('store-pending-price-product-categories/{storeId}', [ProductPriceListController::class, 'pendingPriceCategories']);
     Route::get('store-pending-price-products/{storeId}/{categoryId}', [ProductPriceListController::class, 'pendingProducts']);
     Route::get('stock-movement/{storeId}', [StockMovementController::class, 'getMovements']);
@@ -102,4 +107,15 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
     Route::get('processed-stock-requisitions/{storeId}/{myRole}', [StockRequisitionController::class,'processedStockRequisitions']);
     Route::get('approved-stock-requisitions/{storeId}/{myRole}', [StockRequisitionController::class,'approvedStockRequisitions']);
     Route::get('stock-requisition-details/{id}', [StockRequisitionController::class,'stockRequisitionDetails']);
+
+    // Stock Taking Sessions Routes
+    Route::get('all-stock-taking-sessions', [StockTakingController::class, 'getAllStockTakingSessions']);
+    Route::get('store-stock-taking-sessions/{storeId}', [StockTakingController::class, 'getStoreStockSessions']);
+    Route::post('create-stock-taking-session', [StockTakingController::class, 'createStockSession']);
+    Route::post('close-stock-taking-session', [StockTakingController::class, 'closeStockSession']);
+    Route::get('stock-taking-session-details/{sessionId}', [StockTakingController::class, 'getStockSessionDetails']);
+    Route::get('stock-taking-status/{sessionId}', [StockTakingController::class, 'getStockTakingStatus']);
+    Route::put('stock-taking/update-physical-count', [StockTakingController::class, 'updatePhysicalCount']);
+    Route::put('stock-taking/process-session', [StockTakingController::class, 'processStockTaking']);
+
 });
