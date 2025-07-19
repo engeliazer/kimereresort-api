@@ -191,19 +191,19 @@ class UtilitiesController extends BaseController
                 $utility_details->save();
             }
 
-            try {
+//            try {
 
 //            store cash flow record
 //                current date in yyyy-mm-dd format for cash flow date
-                $cashFlowDate = date('Y-m-d');
-                $cashFlow = new CashFlow();
-                $details = ['category_id' => 3, 'description' => 'Utility payment of ' . $request->amount . ' for ' . $request->utility_name . ' at ' . $request->store_name, 'date' => $cashFlowDate, 'source' => 'Utility', 'reference' => $utility->id, 'status' => 'ACTIVE', 'amount' => $request->amount, 'created_by' => $request->created_by, 'store_id' => $utility_type->store_id];
-                $cashFlow->fill($details)->save();
-            } catch (Exception $ex) {
-//                return $this->sendError($ex->getMessage(), 'Utility creation failed.', 103);
-                $result = ['status' => 101, 'message' => $ex->getMessage()];
-                return $this->sendResponse($result, 'Utility created successfully.', 100);
-            }
+//                $cashFlowDate = date('Y-m-d');
+//                $cashFlow = new CashFlow();
+//                $details = ['category_id' => 3, 'description' => 'Utility payment of ' . $request->amount . ' for ' . $request->utility_name . ' at ' . $request->store_name, 'date' => $cashFlowDate, 'source' => 'Utility', 'reference' => $utility->id, 'status' => 'ACTIVE', 'amount' => $request->amount, 'created_by' => $request->created_by, 'store_id' => $utility_type->store_id];
+//                $cashFlow->fill($details)->save();
+//            } catch (Exception $ex) {
+////                return $this->sendError($ex->getMessage(), 'Utility creation failed.', 103);
+//                $result = ['status' => 101, 'message' => $ex->getMessage()];
+//                return $this->sendResponse($result, 'Utility created successfully.', 100);
+//            }
 
 
             return $this->sendResponse($utility, 'Utility created successfully.', 100);

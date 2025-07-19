@@ -84,7 +84,7 @@ class DashboardController extends BaseController
 
 // Add profit to the expenses
 
-        $expenses->push(['category' => 'Profit', 'amount' => $profit]);
+        $expenses->push(['category' => 'Profit', 'amount' => $profit - $expensesSum]);
 
         $dates = ['from_date' => $from_date, 'to_date' => $to_date];
         $expenseData = $expenses;
@@ -113,11 +113,28 @@ class DashboardController extends BaseController
 
     protected function getTotalPurchases($from_date, $to_date, $storeId): Collection
     {
-        $purchases = DB::table('product_categories')->leftJoin('vw_purchase_vs_sales', function ($join) use ($storeId, $from_date, $to_date) {
-            $join->on('product_categories.name', '=', 'vw_purchase_vs_sales.category')->where('vw_purchase_vs_sales.store_id', '=', $storeId)->where(function ($query) use ($from_date, $to_date) {
-                $query->whereBetween(DB::raw('DATE_FORMAT(purchased_at, "%Y-%m-%d")'), [$from_date, $to_date])->orWhereBetween(DB::raw('DATE_FORMAT(sold_at, "%Y-%m-%d")'), [$from_date, $to_date]);
-            });
-        })->select('product_categories.name as category', DB::raw('COALESCE(SUM(vw_purchase_vs_sales.purchased), 0) as purchased'), DB::raw('COALESCE(SUM(vw_purchase_vs_sales.purchase_amount), 0) as purchase_amount'), DB::raw('COALESCE(SUM(vw_purchase_vs_sales.sold), 0) as sold'), DB::raw('COALESCE(SUM(vw_purchase_vs_sales.sales_amount), 0) as sales_amount'))->groupBy('product_categories.name')->get();
+        // $purchases = DB::table('product_categories')->leftJoin('vw_purchase_vs_sales', function ($join) use ($storeId, $from_date, $to_date) {
+        //     $join->on('product_categories.name', '=', 'vw_purchase_vs_sales.category')->where('vw_purchase_vs_sales.store_id', '=', $storeId)->where(function ($query) use ($from_date, $to_date) {
+        //         $query->whereBetween(DB::raw('DATE_FORMAT(purchased_at, "%Y-%m-%d")'), [$from_date, $to_date])->orWhereBetween(DB::raw('DATE_FORMAT(sold_at, "%Y-%m-%d")'), [$from_date, $to_date]);
+        //     });
+        // })->select('product_categories.name as category', DB::raw('COALESCE(SUM(vw_purchase_vs_sales.purchased), 0) as purchased'), DB::raw('COALESCE(SUM(vw_purchase_vs_sales.purchase_amount), 0) as purchase_amount'), DB::raw('COALESCE(SUM(vw_purchase_vs_sales.sold), 0) as sold'), DB::raw('COALESCE(SUM(vw_purchase_vs_sales.sales_amount), 0) as sales_amount'))->groupBy('product_categories.name')->get();
+
+        $purchases = DB::table('vw_purchase_vs_sales')
+    ->select(
+        'category',
+        'store_id',
+        DB::raw('SUM(purchased) AS purchased'),
+        DB::raw('SUM(purchase_amount) AS purchase_amount'),
+        DB::raw('SUM(sold) AS sold'),
+        DB::raw('SUM(sales_amount) AS sales_amount')
+    )
+//    ->where('store_id', $storeId)
+    ->where(function ($query) use ($from_date, $to_date) {
+        $query->whereBetween(DB::raw('DATE(purchased_at)'), [$from_date, $to_date])
+              ->orWhereBetween(DB::raw('DATE(sold_at)'), [$from_date, $to_date]);
+    })
+    ->groupBy('category')
+    ->get();
         return $purchases;
 
     }
@@ -166,17 +183,16 @@ class DashboardController extends BaseController
 
         $subscriber = DB::table('service_centers')->where('id', '=', $storeId)->first();
         return DB::table('vw_top_profit_making_products')
-            ->where('subscriber_id', $subscriber->subscriber_id)
             ->where(function ($query) use ($from_date, $to_date) {
                 $query->whereBetween(DB::raw('DATE(sale_date)'), [$from_date, $to_date])
                     ->orWhereNull('sale_date');
             })
             ->select(
-                DB::raw('concat(product_name," - ",product_id) as product_name'),
-                DB::raw('sum(total_profit) as total_profit')
+                DB::raw('CONCAT(product_name, " - ", product_id) AS product_name'),
+                DB::raw('SUM(total_profit) AS total_profit')
             )
-            ->groupBy('product_name', 'product_id') // Group by product_name and product_id
-            ->orderBy('total_profit', 'desc')
+            ->groupBy('product_id', 'product_name')
+            ->orderByDesc('total_profit')
             ->limit(10)
             ->get();
 

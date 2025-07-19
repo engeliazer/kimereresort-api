@@ -145,6 +145,10 @@ class CurrentStockController extends BaseController
 //       Query current stock summary from view current_stock_summary
         $salesStockSummary = DB::table('sales_stock_summary')
             ->where('store_id', '=', $id)
+            ->where(function ($query) {
+                $query->where('sell_price', '>', 0)
+                    ->orWhere('category_id', '=', 23);
+            })
             ->get();
         if ($salesStockSummary) {
             $result = ['status' => 100, 'message' => 'Current Stock Summary Retrieved Successfully', 'stock' => $salesStockSummary];

@@ -24,7 +24,7 @@ class BiSummaries extends Model
         return DB::table('utility_details')
             ->join('utilities', 'utility_details.utility_id', '=', 'utilities.id')
             ->join('utility_types', 'utility_types.id', '=', 'utilities.utility_id')
-            ->where('utility_types.store_id', '=', $storeId)
+            ->where('utilities.status', '=', 'APPROVED')
             ->whereBetween(DB::raw('DATE_FORMAT(utility_details.expense_date, "%Y-%m-%d")'), [$from_date, $to_date])
             ->select('utility_types.name as category', DB::raw('ROUND(COALESCE(SUM(utility_details.amount), 0), 2) as amount'))
             ->groupBy('utility_types.name')
@@ -33,9 +33,12 @@ class BiSummaries extends Model
 
     public static function getTotalProfit($from_date, $to_date, $storeId)
     {
-        return DB::table('vw_sales_by_category')->where('store_id', $storeId)->select(DB::raw('sum(profit) as profit'))->where(function ($query) use ($from_date, $to_date) {
-            $query->whereBetween(DB::raw('DATE(created_at)'), [$from_date, $to_date])->orWhereNull('created_at');
-        })->value(DB::raw('sum(profit) as profit'));
+        return DB::table('vw_sales_by_category')
+//            ->where('store_id', $storeId)
+            ->select(DB::raw('sum(profit) as profit'))
+            ->where(function ($query) use ($from_date, $to_date) {
+                $query->whereBetween(DB::raw('DATE(created_at)'), [$from_date, $to_date])->orWhereNull('created_at');
+            })->value(DB::raw('sum(profit) as profit'));
     }
 
     public static function calculateNumericColumnTotals($report): array
