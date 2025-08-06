@@ -44,7 +44,6 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
 
 //    Update product classifications
     Route::post('update-classifications', [ProductsController::class, 'updateClassifications']);
-
 //    Units of Measure
     Route::resource('units-of-measure', UnitOfMeasureController::class);
 
@@ -117,5 +116,6 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
     Route::get('stock-taking-status/{sessionId}', [StockTakingController::class, 'getStockTakingStatus']);
     Route::put('stock-taking/update-physical-count', [StockTakingController::class, 'updatePhysicalCount']);
     Route::put('stock-taking/process-session', [StockTakingController::class, 'processStockTaking']);
+    Route::get('pending-stock-taking', [StockTakingController::class, 'getPendingStockTaking']);
 
 });

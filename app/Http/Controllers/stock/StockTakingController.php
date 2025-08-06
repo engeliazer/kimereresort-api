@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\stock;
 
 use App\Http\Controllers\common\BaseController;
+use App\Models\common\Approval;
 use App\Models\stock\StockTakingSession;
 use App\Models\stock\StockTakingStatus;
 use Exception;
@@ -284,7 +285,10 @@ class StockTakingController extends BaseController
                     'sts.created_by',
                     'u.name as created_by_name',
                     'sts.closed_by',
-                    'cu.name as closed_by_name',
+                    DB::raw("CONCAT(cu.first_name, ' ', cu.last_name) as closed_by_name"),
+                    'sts.verified_by',
+                    DB::raw("CONCAT(vu.first_name, ' ', vu.last_name) as verified_by_name"),
+                    'sts.verified_at',
                     'sts.created_at',
                     'sts.updated_at'
                 ])
@@ -344,7 +348,7 @@ class StockTakingController extends BaseController
                         'stock_taking_session_id' => $sessionId,
                         'product_id' => $item->product_id,
                         'system_count' => $item->total_quantity,
-                        'physical_count' => 0, // Will be updated during stock taking
+                        'physical_count' => null, // Will be updated during stock taking
                         'variance' => 0,
                         'created_by' => $session->created_by,
                         'created_at' => now(),
@@ -381,13 +385,25 @@ class StockTakingController extends BaseController
 
                 $stockSession = DB::table('stock_taking_sessions')->where('id', $sessionId)->first();
 
+            // Get approvals for this session
+            $approvals = DB::table('vw_approvals')
+                ->where('process_id', $sessionId)
+                ->where('process_name', 'STOCK TAKING')
+                ->orderBy('created_at', 'desc')
+                ->get();
+
+            // Get summary statistics for this specific session
+            $summary = $this->getStockTakingSummary($sessionId);
+
             return $this->sendResponse([
                 'status' => 100,
                 'message' => 'Stock Taking Status Retrieved Successfully',
                 'movements' => [
                     'stock' => $stockData
                 ],
-                'session' => $stockSession
+                'session' => $stockSession,
+                'approvals' => $approvals,
+                'summary' => $summary
             ], 'Stock Taking Status Retrieved Successfully', 201);
 
         } catch (Exception $e) {
@@ -442,7 +458,7 @@ class StockTakingController extends BaseController
                         'status' => $request->status,
                         'updated_at' => now()
                     ]);
-            }
+            } 
 
             if ($updatedCount > 0) {
                 $message = "Updated physical count for {$updatedCount} product(s)";
@@ -483,7 +499,7 @@ class StockTakingController extends BaseController
         try {
             $request->validate([
                 'session_id' => 'required|integer',
-                'status' => 'required|string|in:Initiated,In Progress,Completed,Cancelled'
+                'status' => 'required|string|in:Open,Initiated,Accepted,Verified,Cancelled,Rejected,Approved'
             ]);
 
             $sessionId = $request->session_id;
@@ -500,6 +516,10 @@ class StockTakingController extends BaseController
                     'message' => 'Stock taking session not found'
                 ], 'Stock taking session not found', 404);
             }
+
+            // Store previous status for logging
+            $previousStatus = $session->status;
+            $storeId = $session->store_id;
 
             // Update session status
             $updated = DB::table('stock_taking_sessions')
@@ -518,12 +538,53 @@ class StockTakingController extends BaseController
                     ]);
             }
 
+            $procMessage = null;
             if ($updated) {
+                // Log the approval action in the approval table
+                $description = "Stock taking session status changed from '{$previousStatus}' to '{$newStatus}'";
+                $approvalDetails = [
+                    'store_id' => $storeId,
+                    'process_name' => 'STOCK TAKING',
+                    'process_id' => $sessionId,
+                    'description' => $description,
+                    'previous_status' => $previousStatus,
+                    'status' => $newStatus,
+                    'created_by' => auth()->id(),
+                    'updated_by' => auth()->id()
+                ];
+
+                $approval = new Approval();
+                $approval->fill($approvalDetails);
+ 
+                if (!$approval->save()) {
+                    // Log warning but don't fail the main operation
+                    \Log::warning('Failed to log approval for stock taking session', [
+                        'session_id' => $sessionId,
+                        'status' => $newStatus,
+                        'approval_details' => $approvalDetails
+                    ]);
+                }
+
+                // If status is Approved, call the stock update procedure
+                if ($newStatus === 'Approved') {
+                    // You may need to adjust how you get these values depending on your schema
+                    $stockSessionId = $session->stock_session_id ?? null;
+                    $customerId = $session->customer_id ?? null;
+                    $procMessage = $this->updateStocksFromStockTaking(
+                        $sessionId,
+                        $stockSessionId,
+                        auth()->id(),
+                        $customerId
+                    );
+                }
+
                 return $this->sendResponse([
                     'status' => 100,
                     'message' => "Stock taking session status updated to '{$newStatus}' successfully",
                     'session_id' => $sessionId,
-                    'new_status' => $newStatus
+                    'new_status' => $newStatus,
+                    'approval_logged' => true,
+                    'stock_update_message' => $procMessage
                 ], 'Stock taking session processed successfully', 200);
             } else {
                 return $this->sendResponse([
@@ -537,6 +598,320 @@ class StockTakingController extends BaseController
                 'status' => 500,
                 'message' => 'Failed to process stock taking: ' . $e->getMessage()
             ], 'Failed to process stock taking', 500);
+        }
+    }
+
+    /**
+     * Call the stored procedure to process negative variance sales after stock taking approval.
+     */
+    protected function updateStocksFromStockTaking($stockTakingSessionId, $stockSessionId, $userId, $customerId)
+    {
+        $message = null;
+        // Call the stored procedure using Laravel's DB::statement
+        \DB::statement('CALL sp_create_sale_from_stock_taking(?, ?, ?, ?, @msg)', [
+            $stockTakingSessionId,
+            $stockSessionId,
+            $userId,
+            $customerId
+        ]);
+        // Retrieve the OUT message
+        $msgResult = \DB::select('SELECT @msg as message');
+        $message = $msgResult[0]->message ?? null;
+        return $message;
+    }
+
+    /**
+     * Get summary statistics for stock taking session(s)
+     */
+    protected function getStockTakingSummary($sessionId = null)
+    {
+        $summaryQuery = DB::table('stock_taking_status as sts')
+            ->join('stock_taking_sessions as sessions', 'sts.stock_taking_session_id', '=', 'sessions.id')
+            ->join('products as p', 'sts.product_id', '=', 'p.id')
+            ->leftJoin('product_price_lists as ppl', function($join) {
+                $join->on('ppl.product_id', '=', 'p.id')
+                     ->on('ppl.service_center_id', '=', 'sessions.store_id');
+            });
+
+        // If sessionId is provided, filter for specific session
+        if ($sessionId) {
+            $summaryQuery->where('sts.stock_taking_session_id', $sessionId);
+        }
+
+        return $summaryQuery->select([
+            DB::raw('COUNT(DISTINCT sts.stock_taking_session_id) as total_sessions'),
+            DB::raw('COUNT(DISTINCT sts.product_id) as total_products'),
+            DB::raw('COUNT(CASE WHEN sts.variance > 0 THEN 1 END) as increased_products'),
+            DB::raw('COUNT(CASE WHEN sts.variance < 0 THEN 1 END) as decreased_products'),
+            DB::raw('COUNT(CASE WHEN sts.variance = 0 THEN 1 END) as matched_products'),
+            DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as increased_value'),
+            DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as decreased_value'),
+            DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance ELSE 0 END) as total_increased_quantity'),
+            DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) ELSE 0 END) as total_decreased_quantity'),
+            DB::raw('SUM(sts.physical_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_physical_value'),
+            DB::raw('SUM(sts.system_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_system_value'),
+            DB::raw('SUM(sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0)) as net_variance_value')
+        ])->first();
+    }
+
+    /**
+     * Get pending stock taking sessions with filters
+     */
+    public function getPendingStockTaking(Request $request): JsonResponse
+    {
+        try {
+            // Validate request parameters
+            $validator = Validator::make($request->all(), [
+                'roleId' => 'required|integer|exists:roles,id',
+                'store_id' => 'nullable|integer|exists:service_centers,id',
+                'status' => 'nullable|string',
+                'start_date' => 'nullable|date',
+                'end_date' => 'nullable|date|after_or_equal:start_date',
+                'created_by' => 'nullable|integer|exists:users,id',
+                'limit' => 'nullable|integer|min:1|max:100',
+                'page' => 'nullable|integer|min:1'
+            ]);
+
+            if ($validator->fails()) {
+                return $this->sendResponse([
+                    'status' => 400,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors()
+                ], 'Validation failed', 400);
+            }
+
+            // Validate status values if provided
+            $validStatuses = ['Verified', 'Initiated', 'Accepted'];
+            if ($request->has('status') && $request->status) {
+                $statusArray = explode(',', $request->status);
+                $invalidStatuses = array_diff($statusArray, $validStatuses);
+                
+                if (!empty($invalidStatuses)) {
+                    return $this->sendResponse([
+                        'status' => 400,
+                        'message' => 'Invalid status values provided',
+                        'errors' => [
+                            'status' => ['The following status values are invalid: ' . implode(', ', $invalidStatuses)]
+                        ]
+                    ], 'Invalid status values', 400);
+                }
+            }
+
+            // Build query
+            $query = DB::table('stock_taking_sessions as sts')
+                ->join('service_centers as sc', 'sts.store_id', '=', 'sc.id')
+                ->join('users as u', 'sts.created_by', '=', 'u.id')
+                ->leftJoin('users as cu', 'sts.closed_by', '=', 'cu.id')
+                ->leftJoin('users as vu', 'sts.verified_by', '=', 'vu.id')
+                ->select([
+                    'sts.id',
+                    'sts.store_id',
+                    'sc.name as store_name',
+                    'sts.reference_no',
+                    'sts.stock_date',
+                    'sts.status',
+                    'sts.description',
+                    'sts.start_date',
+                    'sts.end_date',
+                    'sts.created_by',
+                    DB::raw("CONCAT(u.first_name, ' ', u.last_name) as created_by_name"),
+                    'sts.closed_by',
+                    DB::raw("CONCAT(cu.first_name, ' ', cu.last_name) as closed_by_name"),
+                    'sts.verified_by',
+                    DB::raw("CONCAT(vu.first_name, ' ', vu.last_name) as verified_by_name"),
+                    'sts.verified_at',
+                    'sts.created_at',
+                    'sts.updated_at'
+                ]);
+
+            // Apply role-based access control
+            $roleId = $request->roleId;
+            
+            switch ($roleId) {
+                case 2: // roleId 2: only get data for given store_id and status Initiated
+                case 3: // roleId 3: same as roleId 2 and 4
+                case 4: // roleId 4: same as roleId 2 - only get data for given store_id and status Initiated
+                    if (!$request->has('store_id') || !$request->store_id) {
+                        return $this->sendResponse([
+                            'status' => 400,
+                            'message' => 'store_id is required for roleId ' . $roleId
+                        ], 'store_id required', 400);
+                    }
+                    $query->where('sts.store_id', $request->store_id);
+                    $query->where('sts.status', 'Initiated');
+                    break;
+                    
+                case 7: // roleId 7: get all status Accepted (ignore store_id)
+                    $query->where('sts.status', 'Accepted');
+                    break;
+                    
+                case 10: // roleId 10: get all status Verified (ignore store_id)
+                    $query->where('sts.status', 'Verified');
+                    break;
+                    
+                case 14: // roleId 14: get all status from params (ignore store_id)
+                    if ($request->has('status') && $request->status) {
+                        $statusArray = explode(',', $request->status);
+                        $query->whereIn('sts.status', $statusArray);
+                    } else {
+                        // If no status provided, get all statuses
+                        $query->whereIn('sts.status', $validStatuses);
+                    }
+                    break;
+                    
+                default: // Default behavior for other roles
+                    if ($request->has('status') && $request->status) {
+                        $statusArray = explode(',', $request->status);
+                        $query->whereIn('sts.status', $statusArray);
+                    } else {
+                        // Default: show only pending (Open) sessions
+                        $query->where('sts.status', 'Open');
+                    }
+                    break;
+            }
+
+            // Apply additional filters (only for non-restricted roles)
+            if ($roleId != 2 && $roleId != 3 && $roleId != 4 && $roleId != 7 && $roleId != 10 && $roleId != 14) { 
+                // roleId 2, 3, 4 have store_id restriction, roleId 7, 10, 14 ignore store_id
+                if ($request->has('store_id') && $request->store_id) {
+                    $query->where('sts.store_id', $request->store_id);
+                }
+            }
+
+            if ($request->has('start_date') && $request->start_date) {
+                $query->where('sts.stock_date', '>=', $request->start_date);
+            }
+
+            if ($request->has('end_date') && $request->end_date) {
+                $query->where('sts.stock_date', '<=', $request->end_date);
+            }
+
+            if ($request->has('created_by') && $request->created_by) {
+                $query->where('sts.created_by', $request->created_by);
+            }
+
+            // Order by most recent first
+            $query->orderBy('sts.created_at', 'desc');
+
+            // Apply pagination
+            $limit = $request->get('limit', 20);
+            $page = $request->get('page', 1);
+            
+            $total = $query->count();
+            $sessions = $query->skip(($page - 1) * $limit)->take($limit)->get();
+
+            // Get summary statistics for all sessions based on role permissions
+            $summaryQuery = DB::table('stock_taking_status as sts')
+                ->join('stock_taking_sessions as sessions', 'sts.stock_taking_session_id', '=', 'sessions.id')
+                ->join('products as p', 'sts.product_id', '=', 'p.id')
+                ->leftJoin('product_price_lists as ppl', function($join) {
+                    $join->on('ppl.product_id', '=', 'p.id')
+                         ->on('ppl.service_center_id', '=', 'sessions.store_id');
+                });
+
+            // Apply role-based restrictions to summary
+            switch ($roleId) {
+                case 2:
+                case 3:
+                case 4:
+                    $summaryQuery->where('sessions.store_id', $request->store_id)
+                                ->where('sessions.status', 'Initiated');
+                    break;
+                case 7:
+                    $summaryQuery->where('sessions.status', 'Accepted');
+                    break;
+                case 10:
+                    $summaryQuery->where('sessions.status', 'Verified');
+                    break;
+                case 14:
+                    if ($request->has('status') && $request->status) {
+                        $statusArray = explode(',', $request->status);
+                        $summaryQuery->whereIn('sessions.status', $statusArray);
+                    } else {
+                        $summaryQuery->whereIn('sessions.status', $validStatuses);
+                    }
+                    break;
+                default:
+                    if ($request->has('status') && $request->status) {
+                        $statusArray = explode(',', $request->status);
+                        $summaryQuery->whereIn('sessions.status', $statusArray);
+                    } else {
+                        $summaryQuery->where('sessions.status', 'Open');
+                    }
+                    break;
+            }
+            
+            // Apply store filter to summary (except for roleId 2, 4, 7, 10, 14 which have specific restrictions)
+            if ($roleId != 2 && $roleId != 3 && $roleId != 4 && $roleId != 7 && $roleId != 10 && $roleId != 14 && $request->has('store_id') && $request->store_id) {
+                $summaryQuery->where('sessions.store_id', $request->store_id);
+            }
+
+            $summary = $summaryQuery->select([
+                DB::raw('COUNT(DISTINCT sts.stock_taking_session_id) as total_sessions'),
+                DB::raw('COUNT(DISTINCT sts.product_id) as total_products'),
+                DB::raw('COUNT(CASE WHEN sts.variance > 0 THEN 1 END) as increased_products'),
+                DB::raw('COUNT(CASE WHEN sts.variance < 0 THEN 1 END) as decreased_products'),
+                DB::raw('COUNT(CASE WHEN sts.variance = 0 THEN 1 END) as matched_products'),
+                DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as increased_value'),
+                DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as decreased_value'),
+                DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance ELSE 0 END) as total_increased_quantity'),
+                DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) ELSE 0 END) as total_decreased_quantity'),
+                DB::raw('SUM(sts.physical_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_physical_value'),
+                DB::raw('SUM(sts.system_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_system_value'),
+                DB::raw('SUM(sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0)) as net_variance_value')
+            ])->first();
+
+            return $this->sendResponse([
+                'status' => 200,
+                'message' => 'Pending stock taking sessions retrieved successfully',
+                'sessions' => $sessions,
+                'pagination' => [
+                    'current_page' => $page,
+                    'per_page' => $limit,
+                    'total' => $total,
+                    'total_pages' => ceil($total / $limit)
+                ],
+                'summary' => $summary,
+                'filters_applied' => [
+                    'roleId' => $request->roleId,
+                    'store_id' => $request->store_id,
+                    'status' => $request->status ?? 'Open',
+                    'start_date' => $request->start_date,
+                    'end_date' => $request->end_date,
+                    'created_by' => $request->created_by
+                ],
+                'role_permissions' => [
+                    'roleId' => $roleId,
+                    'description' => $this->getRoleDescription($roleId)
+                ]
+            ], 'Pending stock taking sessions retrieved successfully', 200);
+
+        } catch (Exception $e) {
+            return $this->sendResponse([
+                'status' => 500,
+                'message' => 'Failed to fetch pending stock taking sessions: ' . $e->getMessage()
+            ], 'Failed to fetch pending stock taking sessions', 500);
+        }
+    }
+
+    /**
+     * Get role description for access control
+     */
+    private function getRoleDescription($roleId): string
+    {
+        switch ($roleId) {
+            case 2:
+            case 3:
+            case 4:
+                return 'Store-specific Initiated sessions only';
+            case 7:
+                return 'All Accepted sessions (all stores)';
+            case 10:
+                return 'All Verified sessions (all stores)';
+            case 14:
+                return 'All statuses from parameters (all stores)';
+            default:
+                return 'Default access (Open sessions)';
         }
     }
 } 

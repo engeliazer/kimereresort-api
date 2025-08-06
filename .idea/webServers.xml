@@ -5,7 +5,7 @@
       <webServer id="75183f67-d2e9-462c-99ab-d5ea893522bd" name="bwami-hms-test">
         <fileTransfer rootFolder="/home/goldendish/www/bwami-hms/bwami-hms-api-test" accessType="SFTP" host="www.mastermauzo.co.tz" port="22" sshConfigId="a3b639d6-14e9-4a4c-9d4d-2def24dcfeb2" sshConfig="goldendish@www.mastermauzo.co.tz:22 password">
           <advancedOptions>
-            <advancedOptions dataProtectionLevel="Private" keepAliveTimeout="0" passiveMode="true" shareSSLContext="true" />
+            <advancedOptions dataProtectionLevel="Private" keepAliveTimeout="0" passiveMode="true" shareSSLContext="true" isUseRsync="true" />
           </advancedOptions>
         </fileTransfer>
       </webServer>

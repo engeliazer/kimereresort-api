@@ -248,7 +248,7 @@ class UtilitiesController extends BaseController
         $utility = Utilities::find($id);
 
 //        fill model with request data except store_id, created_by, updated_by
-        $utility->fill($request->except(['store_id', 'created_by', 'updated_by']));
+        $utility->fill($request->except(['created_by', 'created_at','amount']));
 
 //        save model to database
         if ($utility->save()) {
