@@ -103,14 +103,13 @@
             font-weight: 600;
             font-size: 10px;
             width: 40%;
-            border: 1px solid #e0e0e0;
-            border-right: 2px solid #365e7d;
+            border: 1px solid #d0d5dc;
         }
 
         .summary-table td {
             padding: 8px 12px;
             background: #ffffff;
-            border: 1px solid #e0e0e0;
+            border: 1px solid #d0d5dc;
             color: #333;
         }
 
@@ -124,6 +123,7 @@
             background: #fff9e6;
             font-weight: 600;
             border-top: 2px solid #365e7d;
+            border-bottom: 1px solid #d0d5dc;
         }
 
         .data-table thead {
@@ -143,7 +143,7 @@
 
         .data-table td {
             padding: 8px;
-            border: 1px solid #e0e0e0;
+            border: 1px solid #d0d5dc;
             background: #ffffff;
         }
 
@@ -163,6 +163,9 @@
         .data-table tfoot td {
             padding: 10px 8px;
             border-top: 2px solid #365e7d;
+            border-bottom: 1px solid #d0d5dc;
+            border-left: 1px solid #d0d5dc;
+            border-right: 1px solid #d0d5dc;
             font-size: 11px;
         }
 
