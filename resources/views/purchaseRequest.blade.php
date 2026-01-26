@@ -96,27 +96,30 @@
         }
 
         .summary-table th {
-            background: linear-gradient(135deg, #365e7d 0%, #4a7ba7 100%);
-            color: #ffffff;
+            background: #f5f7fa;
+            color: #365e7d;
             padding: 8px 12px;
             text-align: left;
             font-weight: 600;
             font-size: 10px;
             width: 40%;
-            border: none;
+            border: 1px solid #e0e0e0;
+            border-right: 2px solid #365e7d;
         }
 
         .summary-table td {
             padding: 8px 12px;
-            background: #f8f9fa;
+            background: #ffffff;
             border: 1px solid #e0e0e0;
             color: #333;
         }
 
+        .summary-table tr:nth-child(even) th,
         .summary-table tr:nth-child(even) td {
-            background: #ffffff;
+            background: #fafbfc;
         }
 
+        .summary-table tr:last-child th,
         .summary-table tr:last-child td {
             background: #fff9e6;
             font-weight: 600;
