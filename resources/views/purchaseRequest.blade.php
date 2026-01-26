@@ -1,225 +1,345 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ $reportTitle }}</title>
     <style>
-        body {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center; /* Center inline content horizontally */
-            margin-right: 20px;
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
         }
 
-        h1 {
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-size: 11px;
+            line-height: 1.6;
             color: #333;
+            background: #ffffff;
+            padding: 15px;
+        }
+
+        .header-section {
+            text-align: center;
+            margin-bottom: 25px;
+            padding-bottom: 15px;
+            border-bottom: 3px solid #365e7d;
+        }
+
+        .logo {
+            width: 100px;
+            height: 100px;
+            margin: 0 auto 10px;
+            display: block;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid #365e7d;
+            box-shadow: 0 2px 8px rgba(54, 94, 125, 0.2);
+        }
+
+        .company-name {
+            font-size: 24px;
+            font-weight: 700;
+            color: #2c3e50;
+            margin: 8px 0 5px;
+            letter-spacing: 0.5px;
+        }
+
+        .store-name {
+            font-size: 14px;
+            color: #365e7d;
+            font-weight: 500;
+            margin-bottom: 5px;
+        }
+
+        .report-title {
+            font-size: 18px;
+            color: #365e7d;
+            font-weight: 600;
+            text-align: center;
+            margin: 20px 0;
+            padding: 10px;
+            background: linear-gradient(to right, transparent, #f0f4f8, transparent);
+        }
+
+        .content-wrapper {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+        }
+
+        .summary-section, .approvals-section {
+            flex: 1;
+            min-width: 280px;
+        }
+
+        .section-title {
+            font-size: 14px;
+            color: #365e7d;
+            font-weight: 600;
+            margin-bottom: 12px;
+            padding-bottom: 6px;
+            border-bottom: 2px solid #365e7d;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
 
         table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 5px;
-            margin-bottom: 10px;
-            font-size: small;
+            margin-bottom: 15px;
+            font-size: 10px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
         }
 
-        th, td {
-            border: 0.2px solid #365e7d;
-            padding: 2px;
+        .summary-table th {
+            background: linear-gradient(135deg, #365e7d 0%, #4a7ba7 100%);
+            color: #ffffff;
+            padding: 8px 12px;
             text-align: left;
-            border-radius: 10%;
+            font-weight: 600;
+            font-size: 10px;
+            width: 40%;
+            border: none;
         }
 
-        th {
-            background-color: #fff;
-            border-radius: 20px;
+        .summary-table td {
+            padding: 8px 12px;
+            background: #f8f9fa;
+            border: 1px solid #e0e0e0;
+            color: #333;
         }
 
-        tbody tr:hover {
-            background-color: #f5f5f5;
-        }
-
-        tfoot {
-            font-weight: bold;
-        }
-
-        .logo {
-            width: 120px;
-            margin-top: -50px; /* Center horizontally */
-            display: block;
-            border-radius: 50%; /* Make it a circle */
-            overflow: hidden; /* Ensure the content stays within the circle */
+        .summary-table tr:nth-child(even) td {
             background: #ffffff;
-            padding: 2px;
         }
 
-        .footer {
-            position: fixed;
-            bottom: 1px;
-            width: 100%;
-            text-align: right;
+        .summary-table tr:last-child td {
+            background: #fff9e6;
+            font-weight: 600;
+            border-top: 2px solid #365e7d;
         }
 
-        .footerLeft {
-            position: fixed;
-            bottom: 1px;
-            width: 100%;
+        .data-table thead {
+            background: linear-gradient(135deg, #365e7d 0%, #4a7ba7 100%);
+        }
+
+        .data-table th {
+            color: #ffffff;
+            padding: 10px 8px;
             text-align: left;
+            font-weight: 600;
+            font-size: 10px;
+            border: 1px solid #2a4a6a;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
         }
 
-        .header {
-            position: fixed;
-            top: -20px; /* Adjust this value as needed */
-            left: 0;
-            right: 0;
-            text-align: left;
-            width: 100%;
-            font-weight: bold; /* Optional: Make the header text bold */
+        .data-table td {
+            padding: 8px;
+            border: 1px solid #e0e0e0;
+            background: #ffffff;
+        }
+
+        .data-table tbody tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+
+        .data-table tbody tr:hover {
+            background: #e8f0f8;
+        }
+
+        .data-table tfoot {
+            background: linear-gradient(135deg, #fff9e6 0%, #ffe6cc 100%);
+            font-weight: 700;
+        }
+
+        .data-table tfoot td {
+            padding: 10px 8px;
+            border-top: 2px solid #365e7d;
+            font-size: 11px;
+        }
+
+        .status-approved {
+            color: #28a745;
+            font-weight: 700;
+            text-transform: uppercase;
         }
 
         .align-right {
             text-align: right !important;
         }
+
+        .footer {
+            position: fixed;
+            bottom: 10px;
+            right: 15px;
+            font-size: 9px;
+            color: #666;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 5px 10px;
+            border-radius: 4px;
+        }
+
+        .footer-left {
+            position: fixed;
+            bottom: 10px;
+            left: 15px;
+            font-size: 9px;
+            color: #666;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 5px 10px;
+            border-radius: 4px;
+        }
+
+        .footer b {
+            color: #365e7d;
+            font-weight: 600;
+        }
+
+        .divider {
+            height: 2px;
+            background: linear-gradient(to right, transparent, #365e7d, transparent);
+            margin: 15px 0;
+        }
     </style>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ $reportTitle }}</title>
 </head>
 <body>
 
-{{--<div class="header">--}}
-{{--    <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>--}}
-{{--</div>--}}
-@if(!empty($logo_data_uri))
-<img class="logo" src="{{ $logo_data_uri }}" alt="Your Logo">
-@elseif(!empty($logo_path) && file_exists($logo_path))
-<img class="logo" src="{{ $logo_path }}" alt="Your Logo">
-@endif
-<div style="font-size: x-large; margin-top: -10px;">{{ $subscriber_name }}</div>
-<div style="color: #365e7d">{{ $store_name }}</div>
-
-
-<hr style="color: #efefef"/>
-
-<h3 style="color: #365e7d">{{ $reportTitle }}</h3>
-
-<div style="display: flex; justify-content: space-between; width: 100%;">
-    <!-- Left side (50% width) -->
-    <div style="width: 50%; padding: 10px;">
-        <h4 style="text-align: left; color: #365e7d">Summary</h4>
-        <table style="width: 100%;">
-            <thead>
-            <tr>
-                <th>Reference</th>
-                <td>{{$requestSummary->id }}</td>
-            </tr>
-            <tr>
-                <th>Purchase Amount</th>
-                <td>{{ number_format($requestSummary->purchase_amount, 2) }}</td>
-            </tr>
-            <tr>
-                <th>Additional Amount</th>
-                <td>{{ number_format($requestSummary->additional_amount, 2) }}</td>
-            </tr>
-            <tr>
-                <th>Total Amount</th>
-                <td><b>{{ number_format($requestSummary->total_amount, 2) }}</b></td>
-            </tr>
-            <tr>
-                <th>Request Date</th>
-                <td>{{ $requestSummary->request_date }}</td>
-            </tr>
-            <tr>
-                <th>Description</th>
-                <td>{{ $requestSummary->description }}</td>
-            </tr>
-            <tr>
-                <th>Requested By</th>
-                <td>{{ $requestSummary->requested_by }}</td>
-            </tr>
-            <tr>
-                <th>Status</th>
-                <td>{!! $requestSummary->status == 'APPROVED' ? '<b>'.$requestSummary->status.'</b>' : $requestSummary->status !!}</td>
-            </tr>
-            </thead>
-        </table>
+    <div class="header-section">
+        @if(!empty($logo_data_uri))
+            <img class="logo" src="{{ $logo_data_uri }}" alt="Company Logo">
+        @elseif(!empty($logo_path) && file_exists($logo_path))
+            <img class="logo" src="{{ $logo_path }}" alt="Company Logo">
+        @endif
+        <div class="company-name">{{ $subscriber_name }}</div>
+        <div class="store-name">{{ $store_name }}</div>
     </div>
 
-        <!-- Right side (50% width) -->
-    <div style="width: 100%; padding-left: 10px; margin-top: -20px">
-        <h4 style="text-align: left; color: #365e7d">Approvals</h4>
-        <table>
-            <thead style="background: #efefef;">
-            <tr>
-                <th>SN</th>
-                <th>DATE</th>
-                <th>USER</th>
-                <th>ACTION</th>
-            </tr>
-            </thead>
-            <tbody>
-            @php $index = 0; @endphp
-            @foreach($approvals as $approval)
-                <tr key="{{$index}}">
-                    <td>{{ ++$index }}</td>
-                    <td>{{ $approval->created_at }}</td>
-                    <td>{{ $approval->processed_by }}</td>
-                    <td>{{ $approval->status }}</td>
+    <div class="report-title">{{ $reportTitle }}</div>
+
+    <div class="content-wrapper">
+        <div class="summary-section">
+            <h4 class="section-title">Summary</h4>
+            <table class="summary-table">
+                <tr>
+                    <th>Reference</th>
+                    <td>{{ $requestSummary->id }}</td>
                 </tr>
-            @endforeach
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<h4 style="text-align: left; padding-left: 10px; color: #365e7d">Purchase Details</h4>
-
-<div style="width: 100%; padding-left: 10px; margin-top: -20px">
-    <table>
-        <thead style="background: #efefef;">
-        <tr>
-            @foreach($headerDetails as $columnName)
-                <th>{{ ucwords(str_replace('_', ' ', $columnName)) }}</th>
-            @endforeach
-        </tr>
-        </thead>
-        <tbody>
-        @foreach($reportDetails as $row)
-            <tr>
-                @foreach($row as $columnName => $columnValue)
-                    <td class="@if((str_contains(strtolower($columnName), 'amount') || str_contains(strtolower($columnName), 'price')) && (is_numeric($columnValue))) align-right @endif">
-                        @if (str_contains(strtolower($columnName), 'amount') && is_numeric($columnValue))
-                            {{ number_format($columnValue, 2) }}
+                <tr>
+                    <th>Purchase Amount</th>
+                    <td>{{ number_format($requestSummary->purchase_amount, 2) }}</td>
+                </tr>
+                <tr>
+                    <th>Additional Amount</th>
+                    <td>{{ number_format($requestSummary->additional_amount, 2) }}</td>
+                </tr>
+                <tr>
+                    <th>Total Amount</th>
+                    <td>{{ number_format($requestSummary->total_amount, 2) }}</td>
+                </tr>
+                <tr>
+                    <th>Request Date</th>
+                    <td>{{ $requestSummary->request_date }}</td>
+                </tr>
+                <tr>
+                    <th>Description</th>
+                    <td>{{ $requestSummary->description }}</td>
+                </tr>
+                <tr>
+                    <th>Requested By</th>
+                    <td>{{ $requestSummary->requested_by }}</td>
+                </tr>
+                <tr>
+                    <th>Status</th>
+                    <td>
+                        @if($requestSummary->status == 'APPROVED')
+                            <span class="status-approved">{{ $requestSummary->status }}</span>
                         @else
-                            {{ $columnValue }}
+                            {{ $requestSummary->status }}
                         @endif
                     </td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="approvals-section">
+            <h4 class="section-title">Approvals</h4>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>SN</th>
+                        <th>Date</th>
+                        <th>User</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @php $index = 0; @endphp
+                    @foreach($approvals as $approval)
+                        <tr>
+                            <td>{{ ++$index }}</td>
+                            <td>{{ $approval->created_at }}</td>
+                            <td>{{ $approval->processed_by }}</td>
+                            <td>{{ $approval->status }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <h4 class="section-title" style="margin-top: 20px;">Purchase Details</h4>
+
+    <table class="data-table">
+        <thead>
+            <tr>
+                @foreach($headerDetails as $columnName)
+                    <th>{{ ucwords(str_replace('_', ' ', $columnName)) }}</th>
                 @endforeach
             </tr>
-        @endforeach
+        </thead>
+        <tbody>
+            @foreach($reportDetails as $row)
+                <tr>
+                    @foreach($row as $columnName => $columnValue)
+                        <td class="@if((str_contains(strtolower($columnName), 'amount') || str_contains(strtolower($columnName), 'price')) && (is_numeric($columnValue))) align-right @endif">
+                            @if (str_contains(strtolower($columnName), 'amount') && is_numeric($columnValue))
+                                {{ number_format($columnValue, 2) }}
+                            @else
+                                {{ $columnValue }}
+                            @endif
+                        </td>
+                    @endforeach
+                </tr>
+            @endforeach
         </tbody>
         <tfoot>
-        <tr>
-            @foreach($headerDetails as $columnName)
-                @if (isset($numericColumnTotals[$columnName]))
-                    <td class="align-right">
-                        <strong>{{ number_format($numericColumnTotals[$columnName],2) }}</strong>
-                    </td>
-                @else
-                    <td></td>
-                @endif
-            @endforeach
-        </tr>
+            <tr>
+                @foreach($headerDetails as $columnName)
+                    @if (isset($numericColumnTotals[$columnName]))
+                        <td class="align-right">
+                            {{ number_format($numericColumnTotals[$columnName], 2) }}
+                        </td>
+                    @else
+                        <td></td>
+                    @endif
+                @endforeach
+            </tr>
         </tfoot>
     </table>
-</div>
-<!-- Printed by footer -->
-<div class="footer">
-    <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>
-</div>
-<div class="footerLeft">
-    <p>Ref #<b>@php echo $requestSummary->id; echo '</b> | '.date('dmY-Hi') @endphp</p>
-</div>
+
+    <div class="footer">
+        <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>
+    </div>
+    <div class="footer-left">
+        <p>Ref #<b>@php echo $requestSummary->id; echo '</b> | '.date('dmY-Hi') @endphp</p>
+    </div>
 
 </body>
 </html>
