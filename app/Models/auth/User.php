@@ -97,7 +97,7 @@ class User extends Authenticatable
 
         if ($rest){
             $postData = [
-                'source_addr' => 'BWAMI HOTEL',
+                'source_addr' => 'MASTERMAUZO',
                 'encoding' => 0,
                 'schedule_time' => '',
                 'message' => 'Your Password has been reset. Your new Password: '.$passWord.' Login into HMS and change password.',
@@ -109,7 +109,7 @@ class User extends Authenticatable
             ];
         }else {
             $postData = [
-                'source_addr' => 'BWAMI HOTEL',
+                'source_addr' => 'MASTERMAUZO',
                 'encoding' => 0,
                 'schedule_time' => '',
                 'message' => 'Your Username: ' . $userName . ' and initial Password: ' . $passWord . ' Login into HMS and change password.',
