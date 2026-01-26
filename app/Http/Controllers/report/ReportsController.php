@@ -75,6 +75,12 @@ class ReportsController extends BaseController
             ->get();
 
 
+        // Get logo path for PDF (absolute path required for mPDF)
+        $logoPath = public_path('storage/images/kimere.png');
+        if (!file_exists($logoPath)) {
+            $logoPath = storage_path('app/public/images/kimere.png');
+        }
+        
         $data = [
             'requestSummary' => $report,
             'reportTitle' => $reportTitle,
@@ -85,7 +91,8 @@ class ReportsController extends BaseController
             'headerDetails' => $columnNames,
             'reportDetails' => $reportDetails,
             'numericColumnTotals' => $numericColumnTotals,
-            'approvals' => $approvals
+            'approvals' => $approvals,
+            'logo_path' => $logoPath
         ];
 
         // Load the view and pass data to it

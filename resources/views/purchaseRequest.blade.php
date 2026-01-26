@@ -90,7 +90,7 @@
 {{--<div class="header">--}}
 {{--    <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>--}}
 {{--</div>--}}
-<img class="logo" src="{{ asset('storage/images/kimere.png') }}" alt="Your Logo">
+<img class="logo" src="{{ $logo_path ?? public_path('storage/images/kimere.png') }}" alt="Your Logo">
 <div style="font-size: x-large; margin-top: -10px;">{{ $subscriber_name }}</div>
 <div style="color: #365e7d">{{ $store_name }}</div>
 
