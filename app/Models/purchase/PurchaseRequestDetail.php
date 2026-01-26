@@ -16,6 +16,7 @@ class PurchaseRequestDetail extends Model
         'initial_quantity',
         'rate',
         'amount',
+        'initial_amount',
         'description',
         'created_by',
         'updated_by',
