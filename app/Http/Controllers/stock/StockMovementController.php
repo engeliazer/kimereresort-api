@@ -79,10 +79,12 @@ class StockMovementController extends BaseController
 //            ->orderBy('id', 'desc')
 //            ->get();
 
-        $stock = DB::table('sales_stock_summary')
-            ->where('store_id', '=', $storeId)
+        $stock = DB::table('sales_stock_summary as sss')
+            ->join('products as p', 'sss.product_id', '=', 'p.id')
+            ->select('sss.*', 'p.current_purchase_price as purchase_price')
+            ->where('sss.store_id', '=', $storeId)
 //            ->orWhere('store_id', '=', 0)
-            ->whereIn('business_type',  ['Products','Material'])
+            ->whereIn('sss.business_type',  ['Products','Material'])
             ->get();
 
 //        $overallStock = DB::table('vw_overall_stock_status')
