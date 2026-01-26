@@ -146,7 +146,7 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->mobile, $sms, 'BWAMI HOTEL');
+                                $sendSms = SMSService::sendMessage($participant->mobile, $sms, 'MASTERMAUZO');
                             } catch (Exception $ex) {
                             }
                         }
@@ -165,7 +165,7 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'BWAMI HOTEL');
+                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO');
                             } catch (Exception $ex) {
                             }
                         }
@@ -187,7 +187,7 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'BWAMI HOTEL');
+                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO');
                             } catch (Exception $ex) {
                                 $result = [
                                     'status' => 105,
@@ -215,7 +215,7 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'BWAMI HOTEL');
+                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO');
                             } catch (Exception $ex) {
                                 $result = [
                                     'status' => 105,
