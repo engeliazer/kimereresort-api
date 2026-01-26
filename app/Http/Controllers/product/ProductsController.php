@@ -38,16 +38,30 @@ class ProductsController extends BaseController
                 $products = DB::table('products')
                     ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
                     ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
-                    ->join('product_classifications', 'products.classification_id', '=', 'product_classifications.id','left')
-                    ->select('products.*', 'product_categories.name as category_name', 'product_classifications.name as classification_name')
-                    ->where('products.classification_id', '=', null)
+                    ->leftJoin('product_classifications', 'products.classification_id', '=', 'product_classifications.id')
+                    ->leftJoin('unit_of_measures', 'products.measure_id', '=', 'unit_of_measures.id')
+                    ->select(
+                        'products.*', 
+                        'product_categories.name as category_name', 
+                        'product_classifications.name as classification_name',
+                        'unit_of_measures.name as unit_name',
+                        'unit_of_measures.short_name as unit_abbr'
+                    )
+                    ->whereNull('products.classification_id')
                     ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
             } else {
                 $products = DB::table('products')
                     ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
                     ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
-                    ->join('product_classifications', 'products.classification_id', '=', 'product_classifications.id','left')
-                    ->select('products.*', 'product_categories.name as category_name', 'product_classifications.name as classification_name')
+                    ->leftJoin('product_classifications', 'products.classification_id', '=', 'product_classifications.id')
+                    ->leftJoin('unit_of_measures', 'products.measure_id', '=', 'unit_of_measures.id')
+                    ->select(
+                        'products.*', 
+                        'product_categories.name as category_name', 
+                        'product_classifications.name as classification_name',
+                        'unit_of_measures.name as unit_name',
+                        'unit_of_measures.short_name as unit_abbr'
+                    )
                     ->where('products.classification_id', '=', $classification)
                     ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
             }
@@ -55,8 +69,15 @@ class ProductsController extends BaseController
             $products = DB::table('products')
                 ->join('product_categories', 'products.category_id', '=', 'product_categories.id')
                 ->join('service_centers', 'product_categories.store_id', '=', 'service_centers.id')
-                ->join('product_classifications', 'products.classification_id', '=', 'product_classifications.id','left')
-                ->select('products.*', 'product_categories.name as category_name', 'product_classifications.name as classification_name')
+                ->leftJoin('product_classifications', 'products.classification_id', '=', 'product_classifications.id')
+                ->leftJoin('unit_of_measures', 'products.measure_id', '=', 'unit_of_measures.id')
+                ->select(
+                    'products.*', 
+                    'product_categories.name as category_name', 
+                    'product_classifications.name as classification_name',
+                    'unit_of_measures.name as unit_name',
+                    'unit_of_measures.short_name as unit_abbr'
+                )
                 ->where('service_centers.subscriber_id', '=', $store->subscriber_id)->get();
         } 
 
