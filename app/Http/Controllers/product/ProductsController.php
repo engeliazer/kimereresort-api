@@ -426,13 +426,206 @@ class ProductsController extends BaseController
 
     /**
      * Remove the specified resource from storage.
+     * This method performs comprehensive checks to ensure the product can be safely deleted.
      *
      * @param int $id
-     * @return Response
+     * @return JsonResponse
      */
-    public function destroy($id)
+    public function destroy($id): JsonResponse
     {
-        //
+        DB::beginTransaction();
+        
+        try {
+            // Check if product exists
+            $product = Product::find($id);
+            if (!$product) {
+                return $this->sendResponse([
+                    'status' => 404,
+                    'message' => 'Product not found'
+                ], 'Product not found', 404);
+            }
+
+            $productName = $product->name;
+            $blockingItems = [];
+
+            // 1. Check for active orders containing this product
+            $activeOrders = DB::table('order_details')
+                ->join('orders', 'order_details.order_id', '=', 'orders.id')
+                ->where('order_details.product_id', $id)
+                ->whereNotIn('orders.status', ['COMPLETED', 'CANCELLED'])
+                ->count();
+            
+            if ($activeOrders > 0) {
+                $blockingItems[] = [
+                    'type' => 'Active Orders',
+                    'count' => $activeOrders,
+                    'message' => "Product is used in {$activeOrders} active order(s). Complete or cancel these orders first."
+                ];
+            }
+
+            // 2. Check for sales containing this product (check via orders status)
+            $activeSales = DB::table('sale_details')
+                ->join('sales', 'sale_details.sale_id', '=', 'sales.id')
+                ->join('orders', 'sales.order_id', '=', 'orders.id')
+                ->where('sale_details.product_id', $id)
+                ->whereNotIn('orders.status', ['COMPLETED', 'CANCELLED'])
+                ->count();
+            
+            if ($activeSales > 0) {
+                $blockingItems[] = [
+                    'type' => 'Active Sales',
+                    'count' => $activeSales,
+                    'message' => "Product is used in {$activeSales} sale(s) with active orders. Complete or cancel these orders first."
+                ];
+            }
+
+            // 3. Check for active purchase requests
+            $activePurchaseRequests = DB::table('purchase_request_details')
+                ->join('purchase_requests', 'purchase_request_details.request_id', '=', 'purchase_requests.id')
+                ->where('purchase_request_details.product_id', $id)
+                ->whereNotIn('purchase_requests.status', ['APPROVED', 'CANCELLED', 'REJECTED'])
+                ->count();
+            
+            if ($activePurchaseRequests > 0) {
+                $blockingItems[] = [
+                    'type' => 'Active Purchase Requests',
+                    'count' => $activePurchaseRequests,
+                    'message' => "Product is used in {$activePurchaseRequests} active purchase request(s). Approve or cancel these requests first."
+                ];
+            }
+
+            // 4. Check for current stock (informational, will be deleted automatically)
+            $currentStock = DB::table('stock_statuses')
+                ->where('product_id', $id)
+                ->sum('quantity');
+            
+            if ($currentStock > 0) {
+                $blockingItems[] = [
+                    'type' => 'Current Stock',
+                    'count' => $currentStock,
+                    'message' => "Product has {$currentStock} units in stock. Stock records will be automatically deleted."
+                ];
+            }
+
+            // 5. Check for menu components (product used as menu or component)
+            $menuComponentsAsMenu = DB::table('menu_components')
+                ->where('menu_product_id', $id)
+                ->count();
+            
+            $menuComponentsAsComponent = DB::table('menu_components')
+                ->where('component_product_id', $id)
+                ->count();
+            
+            if ($menuComponentsAsMenu > 0 || $menuComponentsAsComponent > 0) {
+                $total = $menuComponentsAsMenu + $menuComponentsAsComponent;
+                $blockingItems[] = [
+                    'type' => 'Menu Components',
+                    'count' => $total,
+                    'message' => "Product is used in {$total} menu component(s) (as menu: {$menuComponentsAsMenu}, as component: {$menuComponentsAsComponent}). Menu components will be automatically deleted."
+                ];
+            }
+
+            // 6. Check for food BOMs (product used as product or component)
+            $foodBomAsProduct = DB::table('food_bom')
+                ->where('product_id', $id)
+                ->count();
+            
+            $foodBomAsComponent = DB::table('food_bom')
+                ->where('component_product_id', $id)
+                ->count();
+            
+            if ($foodBomAsProduct > 0 || $foodBomAsComponent > 0) {
+                $total = $foodBomAsProduct + $foodBomAsComponent;
+                $blockingItems[] = [
+                    'type' => 'Food BOMs',
+                    'count' => $total,
+                    'message' => "Product is used in {$total} food BOM(s) (as product: {$foodBomAsProduct}, as component: {$foodBomAsComponent}). Food BOMs will be automatically deleted."
+                ];
+            }
+
+            // 7. Check for food productions
+            $foodProductions = DB::table('food_productions')
+                ->where('produced_product_id', $id)
+                ->count();
+            
+            if ($foodProductions > 0) {
+                $blockingItems[] = [
+                    'type' => 'Food Productions',
+                    'count' => $foodProductions,
+                    'message' => "Product is used in {$foodProductions} food production(s). Food productions will be automatically deleted."
+                ];
+            }
+
+            // 8. Check for product_price_lists (NO CASCADE - requires manual cleanup)
+            $priceLists = DB::table('product_price_lists')
+                ->where('product_id', $id)
+                ->count();
+            
+            if ($priceLists > 0) {
+                // Delete price lists first (manual cleanup required)
+                DB::table('product_price_lists')
+                    ->where('product_id', $id)
+                    ->delete();
+            }
+
+            // 9. Check for lease_services (NO CASCADE - requires manual cleanup)
+            $leaseServices = DB::table('lease_services')
+                ->where('product_id', $id)
+                ->count();
+            
+            if ($leaseServices > 0) {
+                // Delete lease services first (manual cleanup required)
+                DB::table('lease_services')
+                    ->where('product_id', $id)
+                    ->delete();
+            }
+
+            // If there are blocking items that prevent deletion, return error
+            $criticalBlockers = array_filter($blockingItems, function($item) {
+                return in_array($item['type'], ['Active Orders', 'Active Sales', 'Active Purchase Requests']);
+            });
+
+            if (!empty($criticalBlockers)) {
+                DB::rollBack();
+                return $this->sendResponse([
+                    'status' => 400,
+                    'message' => 'Cannot delete product. It has active references that must be resolved first.',
+                    'product_id' => $id,
+                    'product_name' => $productName,
+                    'blocking_items' => array_values($criticalBlockers),
+                    'warning_items' => array_values(array_filter($blockingItems, function($item) {
+                        return !in_array($item['type'], ['Active Orders', 'Active Sales', 'Active Purchase Requests']);
+                    }))
+                ], 'Cannot delete product', 400);
+            }
+
+            // All checks passed - proceed with deletion
+            // Note: Most related records will be automatically deleted due to CASCADE constraints
+            $product->delete();
+
+            DB::commit();
+
+            return $this->sendResponse([
+                'status' => 100,
+                'message' => 'Product deleted successfully',
+                'product_id' => $id,
+                'product_name' => $productName,
+                'deleted_related_items' => array_map(function($item) {
+                    return [
+                        'type' => $item['type'],
+                        'count' => $item['count']
+                    ];
+                }, $blockingItems)
+            ], 'Product deleted successfully', 200);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return $this->sendResponse([
+                'status' => 500,
+                'message' => 'Error deleting product',
+                'error' => $e->getMessage()
+            ], 'Error deleting product', 500);
+        }
     }
 
     function getStoreProductPortfolio(Request $request): JsonResponse
