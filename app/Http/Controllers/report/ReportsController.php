@@ -276,6 +276,60 @@ class ReportsController extends BaseController
             ->where('sale_id', '=', $sale->id)
             ->sum('amount');
 
+        // Get logo image as base64 data URI for PDF (more reliable than file paths)
+        // Prioritize actual storage path over symlinked public path
+        // For mPDF, we need the actual file path, not the symlink
+        $possiblePaths = [
+            // Actual storage paths (preferred for file operations)
+            storage_path('app/public/images/kimere.png'),
+            storage_path('app/public/images/logo.png'),
+            storage_path('app/public/images/logo-bwm.png'),
+            // Symlinked public paths (fallback)
+            public_path('storage/images/kimere.png'),
+            public_path('storage/images/logo.png'),
+            public_path('storage/images/logo-bwm.png'),
+        ];
+        
+        $logoDataUri = '';
+        $foundPath = null;
+        
+        foreach ($possiblePaths as $logoPath) {
+            // Resolve symlinks to get actual file path
+            $realPath = realpath($logoPath);
+            if ($realPath === false) {
+                $realPath = $logoPath; // Use original if realpath fails
+            }
+            
+            if (file_exists($realPath) && is_file($realPath) && is_readable($realPath)) {
+                try {
+                    $imageData = file_get_contents($realPath);
+                    if ($imageData === false || empty($imageData)) {
+                        continue;
+                    }
+                    
+                    $imageInfo = @getimagesize($realPath);
+                    if ($imageInfo !== false && isset($imageInfo['mime'])) {
+                        $mimeType = $imageInfo['mime'];
+                        $logoDataUri = 'data:' . $mimeType . ';base64,' . base64_encode($imageData);
+                        $foundPath = $realPath;
+                        break; // Found and encoded successfully
+                    }
+                } catch (\Exception $e) {
+                    // Continue to next path if this one fails
+                    continue;
+                }
+            }
+        }
+        
+        // Log if no image was found (for debugging)
+        if (empty($logoDataUri)) {
+            \Log::warning('Logo image not found for lease invoice PDF. Tried paths: ' . implode(', ', $possiblePaths));
+        } else {
+            \Log::info('Logo image found at: ' . $foundPath);
+        }
+        
+        // Also pass the found path as fallback (use real path, not symlink)
+        $logoPathForFallback = $foundPath ?: '';
 
         $data = [
             'invoiceSummary' => $sale,
@@ -289,6 +343,8 @@ class ReportsController extends BaseController
             'numericColumnTotals' => $numericColumnTotals,
             'receipts' => $receipts,
             'total_payments' => $total_payments,
+            'logo_data_uri' => $logoDataUri,
+            'logo_path' => $logoPathForFallback,
             'account' => [
                 'nmb_account_name' => 'Bwami Dubai Hotel',
                 'nmb_account_number' => '51410054887',
@@ -431,6 +487,61 @@ class ReportsController extends BaseController
             ->where('lease_id', '=', $booking_id)
             ->sum('amount');
 
+        // Get logo image as base64 data URI for PDF (more reliable than file paths)
+        // Prioritize actual storage path over symlinked public path
+        // For mPDF, we need the actual file path, not the symlink
+        $possiblePaths = [
+            // Actual storage paths (preferred for file operations)
+            storage_path('app/public/images/kimere.png'),
+            storage_path('app/public/images/logo.png'),
+            storage_path('app/public/images/logo-bwm.png'),
+            // Symlinked public paths (fallback)
+            public_path('storage/images/kimere.png'),
+            public_path('storage/images/logo.png'),
+            public_path('storage/images/logo-bwm.png'),
+        ];
+        
+        $logoDataUri = '';
+        $foundPath = null;
+        
+        foreach ($possiblePaths as $logoPath) {
+            // Resolve symlinks to get actual file path
+            $realPath = realpath($logoPath);
+            if ($realPath === false) {
+                $realPath = $logoPath; // Use original if realpath fails
+            }
+            
+            if (file_exists($realPath) && is_file($realPath) && is_readable($realPath)) {
+                try {
+                    $imageData = file_get_contents($realPath);
+                    if ($imageData === false || empty($imageData)) {
+                        continue;
+                    }
+                    
+                    $imageInfo = @getimagesize($realPath);
+                    if ($imageInfo !== false && isset($imageInfo['mime'])) {
+                        $mimeType = $imageInfo['mime'];
+                        $logoDataUri = 'data:' . $mimeType . ';base64,' . base64_encode($imageData);
+                        $foundPath = $realPath;
+                        break; // Found and encoded successfully
+                    }
+                } catch (\Exception $e) {
+                    // Continue to next path if this one fails
+                    continue;
+                }
+            }
+        }
+        
+        // Log if no image was found (for debugging)
+        if (empty($logoDataUri)) {
+            \Log::warning('Logo image not found for in-house bills invoice PDF. Tried paths: ' . implode(', ', $possiblePaths));
+        } else {
+            \Log::info('Logo image found at: ' . $foundPath);
+        }
+        
+        // Also pass the found path as fallback (use real path, not symlink)
+        $logoPathForFallback = $foundPath ?: '';
+
         $data = [
             'invoiceSummary' => $sale,
             'reportTitle' => $reportTitle,
@@ -443,6 +554,8 @@ class ReportsController extends BaseController
             'numericColumnTotals' => $numericColumnTotals,
             'receipts' => $receipts,
             'total_payments' => $total_payments,
+            'logo_data_uri' => $logoDataUri,
+            'logo_path' => $logoPathForFallback,
             'account' => [
                 'nmb_account_name' => 'Bwami Dubai Hotel',
                 'nmb_account_number' => '51410054887',

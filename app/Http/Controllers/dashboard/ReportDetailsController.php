@@ -6,6 +6,7 @@ use App\Http\Controllers\common\BaseController;
 use App\Models\dashboard\BiSummaries;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Http\JsonResponse;
 use PDF;
 
@@ -72,6 +73,61 @@ class ReportDetailsController extends BaseController
             ->select('subscribers.name as subscriber_name')
             ->first();
 
+        // Get logo image as base64 data URI for PDF (more reliable than file paths)
+        // Prioritize actual storage path over symlinked public path
+        // For PDF, we need the actual file path, not the symlink
+        $possiblePaths = [
+            // Actual storage paths (preferred for file operations)
+            storage_path('app/public/images/kimere.png'),
+            storage_path('app/public/images/logo.png'),
+            storage_path('app/public/images/logo-bwm.png'),
+            // Symlinked public paths (fallback)
+            public_path('storage/images/kimere.png'),
+            public_path('storage/images/logo.png'),
+            public_path('storage/images/logo-bwm.png'),
+        ];
+        
+        $logoDataUri = '';
+        $foundPath = null;
+        
+        foreach ($possiblePaths as $logoPath) {
+            // Resolve symlinks to get actual file path
+            $realPath = realpath($logoPath);
+            if ($realPath === false) {
+                $realPath = $logoPath; // Use original if realpath fails
+            }
+            
+            if (file_exists($realPath) && is_file($realPath) && is_readable($realPath)) {
+                try {
+                    $imageData = file_get_contents($realPath);
+                    if ($imageData === false || empty($imageData)) {
+                        continue;
+                    }
+                    
+                    $imageInfo = @getimagesize($realPath);
+                    if ($imageInfo !== false && isset($imageInfo['mime'])) {
+                        $mimeType = $imageInfo['mime'];
+                        $logoDataUri = 'data:' . $mimeType . ';base64,' . base64_encode($imageData);
+                        $foundPath = $realPath;
+                        break; // Found and encoded successfully
+                    }
+                } catch (\Exception $e) {
+                    // Continue to next path if this one fails
+                    continue;
+                }
+            }
+        }
+        
+        // Log if no image was found (for debugging)
+        if (empty($logoDataUri)) {
+            Log::warning('Logo image not found for dashboard details PDF. Tried paths: ' . implode(', ', $possiblePaths));
+        } else {
+            Log::info('Logo image found at: ' . $foundPath);
+        }
+        
+        // Also pass the found path as fallback (use real path, not symlink)
+        $logoPathForFallback = $foundPath ?: '';
+
         $data = [
             'headerDetails' => $columnNames,
             'reportDetails' => $report,
@@ -81,6 +137,8 @@ class ReportDetailsController extends BaseController
             'subscriber_name' => $subscriber->subscriber_name,
             'printed_by' => $printed_by->printed_by,
             'store_name' => $store_name,
+            'logo_data_uri' => $logoDataUri,
+            'logo_path' => $logoPathForFallback,
         ];
 
         $pdf = PDF::loadView('dashboard-details', $data);

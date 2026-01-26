@@ -1,126 +1,222 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ $reportTitle }}</title>
     <style>
-        body {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center; /* Center inline content horizontally */
-            margin: 20px;
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
         }
 
-        h1 {
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-size: 11px;
+            line-height: 1.6;
             color: #333;
+            background: #ffffff;
+            padding: 15px;
+        }
+
+        .header-section {
+            text-align: center;
+            margin-bottom: 25px;
+            padding-bottom: 15px;
+            border-bottom: 3px solid #365e7d;
+        }
+
+        .logo {
+            width: 100px;
+            height: 100px;
+            margin: 0 auto 10px;
+            display: block;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid #365e7d;
+            box-shadow: 0 2px 8px rgba(54, 94, 125, 0.2);
+        }
+
+        .company-name {
+            font-size: 24px;
+            font-weight: 700;
+            color: #2c3e50;
+            margin: 8px 0 5px;
+            letter-spacing: 0.5px;
+        }
+
+        .store-name {
+            font-size: 14px;
+            color: #365e7d;
+            font-weight: 500;
+            margin-bottom: 5px;
+        }
+
+        .report-title {
+            font-size: 18px;
+            color: #365e7d;
+            font-weight: 600;
+            text-align: center;
+            margin: 20px 0;
+            padding: 10px;
+            background: linear-gradient(to right, transparent, #f0f4f8, transparent);
+        }
+
+        .section-title {
+            font-size: 14px;
+            color: #365e7d;
+            font-weight: 600;
+            margin-bottom: 12px;
+            padding-bottom: 6px;
+            border-bottom: 2px solid #365e7d;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
 
         table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 10px;
-            margin-bottom: 20px;
-            height: 300px; /* Adjust the height as needed */
+            margin-bottom: 15px;
+            font-size: 10px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
         }
 
-        th, td {
-            border: 1px solid #ddd;
-            padding: 5px;
+        .data-table thead {
+            background: #365e7d;
+        }
+
+        .data-table th {
+            background: #365e7d;
+            color: #ffffff;
+            padding: 10px 8px;
             text-align: left;
+            font-weight: 700;
+            font-size: 11px;
+            border: 1px solid #2a4a6a;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
 
-        th {
-            background-color: #fff;
+        .data-table td {
+            padding: 8px;
+            border: 1px solid #d0d5dc;
+            background: #ffffff;
         }
 
-        tbody tr:hover {
-            background-color: #f5f5f5;
+        .data-table tbody tr:nth-child(even) {
+            background: #f8f9fa;
         }
 
-        tfoot {
-            font-weight: bold;
+        .data-table tbody tr:hover {
+            background: #e8f0f8;
         }
 
-        .logo {
-            width:100px;
-            margin: 5px auto; /* Center horizontally */
-            display: block;
-            border-radius: 50%; /* Make it a circle */
-            overflow: hidden; /* Ensure the content stays within the circle */
-            background: #efefef;
-            padding: 2px;
+        .data-table tfoot {
+            background: linear-gradient(135deg, #fff9e6 0%, #ffe6cc 100%);
+            font-weight: 700;
         }
 
-        .footer {
-            position: fixed;
-            bottom: 1px;
-            width: 100%;
-            text-align: right;
+        .data-table tfoot td {
+            padding: 10px 8px;
+            border-top: 2px solid #365e7d;
+            border-bottom: 1px solid #d0d5dc;
+            border-left: 1px solid #d0d5dc;
+            border-right: 1px solid #d0d5dc;
+            font-size: 11px;
         }
 
         .align-right {
             text-align: right !important;
         }
+
+        .footer {
+            position: fixed;
+            bottom: 10px;
+            right: 15px;
+            font-size: 9px;
+            color: #666;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 5px 10px;
+            border-radius: 4px;
+        }
+
+        .footer b {
+            color: #365e7d;
+            font-weight: 600;
+        }
+
+        .divider {
+            height: 2px;
+            background: linear-gradient(to right, transparent, #365e7d, transparent);
+            margin: 15px 0;
+        }
+
+        .content-wrapper {
+            padding: 10px;
+        }
     </style>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ $reportTitle }}</title>
 </head>
 <body>
 
-<img class="logo" src="{{ asset('storage/images/logo.jpg') }}" alt="Your Logo">
-<div style="font-size: x-large">{{ $subscriber_name }}</div>
-<div style="color: #365e7d">{{ $store_name }}</div>
+    <div class="header-section">
+        @if(!empty($logo_data_uri))
+            <img class="logo" src="{{ $logo_data_uri }}" alt="Company Logo">
+        @elseif(!empty($logo_path) && file_exists($logo_path))
+            <img class="logo" src="{{ $logo_path }}" alt="Company Logo">
+        @endif
+        <div class="company-name">{{ $subscriber_name }}</div>
+        <div class="store-name">{{ $store_name }}</div>
+    </div>
 
+    <div class="report-title">{{ $reportTitle }}</div>
 
-<hr style="color: #efefef"/>
+    <div class="divider"></div>
 
-<h3 style="color: #365e7d">{{ $reportTitle }}</h3>
-
-
-<div style="padding: 10px">
-    <table border="1">
-        <thead>
-        <tr>
-            @foreach($headerDetails as $columnName)
-                <th>{{ ucwords(str_replace('_', ' ', $columnName)) }}</th>
-            @endforeach
-        </tr>
-        </thead>
-        <tbody>
-        @foreach($reportDetails as $row)
-            <tr>
-                @foreach($row as $columnName => $columnValue)
-                    <td class="@if((str_contains(strtolower($columnName), 'amount') || str_contains(strtolower($columnName), 'price')) && (is_numeric($columnValue))) align-right @endif">
-                        @if (str_contains(strtolower($columnName), 'amount') && is_numeric($columnValue))
-                            {{ number_format($columnValue, 2) }}
-                        @else
-                            {{ $columnValue }}
-                        @endif
-                    </td>
+    <div class="content-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    @foreach($headerDetails as $columnName)
+                        <th>{{ ucwords(str_replace('_', ' ', $columnName)) }}</th>
+                    @endforeach
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($reportDetails as $row)
+                    <tr>
+                        @foreach($row as $columnName => $columnValue)
+                            <td class="@if((str_contains(strtolower($columnName), 'amount') || str_contains(strtolower($columnName), 'price')) && (is_numeric($columnValue))) align-right @endif">
+                                @if (str_contains(strtolower($columnName), 'amount') && is_numeric($columnValue))
+                                    {{ number_format($columnValue, 2) }}
+                                @else
+                                    {{ $columnValue }}
+                                @endif
+                            </td>
+                        @endforeach
+                    </tr>
                 @endforeach
-            </tr>
-        @endforeach
-        </tbody>
-        <tfoot>
-        <tr>
-            @foreach($headerDetails as $columnName)
-                @if (isset($numericColumnTotals[$columnName]))
-                    <td class="align-right">
-                        <strong>{{ number_format($numericColumnTotals[$columnName],2) }}</strong>
-                    </td>
-                @else
-                    <td></td>
-                @endif
-            @endforeach
-        </tr>
-        </tfoot>
-    </table>
-</div>
-<!-- Printed by footer -->
-<div class="footer">
-    <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>
-</div>
+            </tbody>
+            <tfoot>
+                <tr>
+                    @foreach($headerDetails as $columnName)
+                        @if (isset($numericColumnTotals[$columnName]))
+                            <td class="align-right">
+                                {{ number_format($numericColumnTotals[$columnName], 2) }}
+                            </td>
+                        @else
+                            <td></td>
+                        @endif
+                    @endforeach
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <div class="footer">
+        <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>
+    </div>
 
 </body>
 </html>
