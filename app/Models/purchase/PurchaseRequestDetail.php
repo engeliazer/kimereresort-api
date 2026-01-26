@@ -13,6 +13,7 @@ class PurchaseRequestDetail extends Model
         'request_id',
         'product_id',
         'quantity',
+        'initial_quantity',
         'rate',
         'amount',
         'description',
