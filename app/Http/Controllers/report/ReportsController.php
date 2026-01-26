@@ -7,7 +7,7 @@ use App\Models\reports\Report;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
-// Old version (v6.1.3) uses mPDF class directly (not namespaced)
+use Mpdf\Mpdf;
 
 class ReportsController extends BaseController
 {
@@ -91,10 +91,17 @@ class ReportsController extends BaseController
         // Load the view and pass data to it
         $html = View::make('purchaseRequest', $data)->render();
 
-        // Create an instance of mPDF (v6.1.3 uses positional parameters)
-        // Parameters: mode, format, default_font_size, default_font, mgl, mgr, mgt, mgb, mgh, mgf, orientation
-        // 'A4-P' means A4 Landscape, so format='A4', orientation='L'
-        $mpdf = new \mPDF('', 'A4', 0, '', 15, 15, 20, 10, 9, 9, 'L'); // A4 landscape with custom margins
+        // Create an instance of mPDF (v8.2+ uses array configuration)
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4-L', // A4 landscape
+            'margin_left' => 15,
+            'margin_right' => 15,
+            'margin_top' => 20,
+            'margin_bottom' => 10,
+            'margin_header' => 9,
+            'margin_footer' => 9
+        ]);
 
         // Get the absolute path of the watermark image
         $watermarkImagePath = public_path('storage/images/logo-bwm.png');
@@ -233,9 +240,17 @@ class ReportsController extends BaseController
         // Load the view and pass data to it
         $html = View::make('leaseInvoice', $data)->render();
 
-        // Create an instance of mPDF (v6.1.3 uses positional parameters)
-        // Parameters: mode, format, default_font_size, default_font, mgl, mgr, mgt, mgb, mgh, mgf, orientation
-        $mpdf = new \mPDF('', 'A4', 0, '', 15, 15, 16, 16, 9, 9, 'L'); // A4 landscape
+        // Create an instance of mPDF (v8.2+ uses array configuration)
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4-L', // A4 landscape
+            'margin_left' => 15,
+            'margin_right' => 15,
+            'margin_top' => 16,
+            'margin_bottom' => 16,
+            'margin_header' => 9,
+            'margin_footer' => 9
+        ]);
 
         // Write the rendered HTML to mPDF
         $mpdf->WriteHTML($html);
@@ -372,9 +387,17 @@ class ReportsController extends BaseController
         // Load the view and pass data to it
         $html = View::make('inHouseBillsInvoice', $data)->render();
 
-        // Create an instance of mPDF (v6.1.3 uses positional parameters)
-        // Parameters: mode, format, default_font_size, default_font, mgl, mgr, mgt, mgb, mgh, mgf, orientation
-        $mpdf = new \mPDF('', 'A4', 0, '', 15, 15, 16, 16, 9, 9, 'L'); // A4 landscape
+        // Create an instance of mPDF (v8.2+ uses array configuration)
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4-L', // A4 landscape
+            'margin_left' => 15,
+            'margin_right' => 15,
+            'margin_top' => 16,
+            'margin_bottom' => 16,
+            'margin_header' => 9,
+            'margin_footer' => 9
+        ]);
 
         // Write the rendered HTML to mPDF
         $mpdf->WriteHTML($html);
