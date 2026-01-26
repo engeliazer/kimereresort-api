@@ -71,7 +71,12 @@
             flex-wrap: wrap;
         }
 
-        .summary-section, .approvals-section {
+        .summary-section {
+            flex: 0 0 calc(50% - 10px);
+            min-width: 280px;
+        }
+
+        .approvals-section {
             flex: 1;
             min-width: 280px;
         }
