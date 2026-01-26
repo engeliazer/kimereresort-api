@@ -99,6 +99,7 @@ class Orders extends Model
                             'purchase_price' => $orderDetail['purchase_price'],
                             'store_id' => $order['store_id'],
                             'stock_session_id' => $stockSession ? $stockSession->id : 0,
+                            'description' =>  $orderDetail['description'],
                         ];
 
                         if (!$saleDetails->create($saleDetailsItems)) {

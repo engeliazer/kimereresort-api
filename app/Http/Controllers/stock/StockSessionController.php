@@ -122,6 +122,19 @@ class StockSessionController extends BaseController
             ->where('session_id', $id)
             ->get();
 
+//        $sessions = DB::table('vw_stock_verification_details')
+//            ->where('session_id', $id)
+//            ->where(function ($q) {
+//                $q->where('opening_quantity', '>', 0)
+//                    ->orWhere('received_quantity', '>', 0)
+//                    ->orWhere('transffered_quantity', '>', 0)
+//                    ->orWhere('closing_quantity', '>', 0)
+//                    ->orWhere('sold_quantity', '>', 0)
+//                    ->orWhere('spoiled_quantity', '>', 0);
+//            })
+//            ->get();
+
+
 //        Get stock session collection summary
         $collection = DB::table('vw_stock_session_collection_summary')
             ->where('session_id', $id)
@@ -217,6 +230,18 @@ class StockSessionController extends BaseController
         }
 
         $model = StockSession::find($request->session_id);
+
+        try {
+            // Call the stored procedure
+            $result = DB::select('CALL sp_stock_verification(?, @finalValue)', [
+                $prev->store_id
+            ]);
+            // Retrieve the OUT parameter
+            $finalValueResult = DB::select('SELECT @finalValue AS finalValue');
+            $finalValue = $finalValueResult[0]->finalValue;
+        }catch (\Exception $ex){
+
+        }
 
         $updates = [
             'status' => 'VERIFIED',
@@ -431,7 +456,18 @@ class StockSessionController extends BaseController
                         'status' => 'VERIFIED',
                         'closed_by' => $closedBy,
                     ];
-                    
+
+                    try {
+                        // Call the stored procedure
+                        $result = DB::select('CALL sp_stock_verification(?, @finalValue)', [
+                            $session->store_id
+                        ]);
+                        // Retrieve the OUT parameter
+                        $finalValueResult = DB::select('SELECT @finalValue AS finalValue');
+                        $finalValue = $finalValueResult[0]->finalValue;
+                    }catch (\Exception $ex){
+
+                    }
                     $updated = $model->update($updates);
 
                     if ($updated) {

@@ -86,6 +86,42 @@ class Approval extends Model
                     }
 
                 }
+            } else if ($type == 'FOOD TYPES') {
+                $foodType = DB::table('food_types')->where('id', $details['process_id'])->first();
+                if ($foodType) {
+                    $newStatus = $details['status'];
+                    $newStage = isset($details['approval_stage']) ? $details['approval_stage'] : ($foodType->approval_stage + 1);
+                    
+                    $updateData = [
+                        'approval_status' => $newStatus,
+                        'approval_stage' => $newStage,
+                        'updated_by' => $details['created_by'],
+                        'updated_at' => now(),
+                    ];
+                    
+                    if (DB::table('food_types')->where('id', $details['process_id'])->update($updateData)) {
+                        DB::commit();
+                        return true;
+                    }
+                }
+            } else if ($type == 'MENU TYPES') {
+                $menuType = DB::table('menu_types')->where('id', $details['process_id'])->first();
+                if ($menuType) {
+                    $newStatus = $details['status'];
+                    $newStage = isset($details['approval_stage']) ? $details['approval_stage'] : (($menuType->approval_stage ?? 0) + 1);
+                    
+                    $updateData = [
+                        'approval_status' => $newStatus,
+                        'approval_stage' => $newStage,
+                        'updated_by' => $details['created_by'],
+                        'updated_at' => now(),
+                    ];
+                    
+                    if (DB::table('menu_types')->where('id', $details['process_id'])->update($updateData)) {
+                        DB::commit();
+                        return true;
+                    }
+                }
             }
             DB::rollBack();
         }

@@ -9,6 +9,7 @@ use App\Models\sales\Sales;
 use App\Models\stock\StockSession;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class ReceiptController extends BaseController
@@ -101,6 +102,18 @@ class ReceiptController extends BaseController
     }
     public function receipts(Request $request): JsonResponse
     {
+        // 2) UPDATE receipts ... (correlated subquery for each row)
+        DB::table('receipts as r')
+            ->where('r.stock_session_id','=',0)
+            ->update([
+                'stock_session_id' => DB::raw(
+                    "(SELECT MAX(ss.id)
+               FROM stock_sessions ss
+              WHERE DATE(ss.stock_date) = DATE(r.created_at)
+                AND ss.store_id = r.store_id)"
+                )
+            ]);
+
         //get store id
         $store = DB::table('service_centers')->where('id', '=', $request->store_id)->first();
         
@@ -192,6 +205,11 @@ class ReceiptController extends BaseController
                     'created_by' => $request->created_by,
                     'updated_by' => $request->created_by,
                 ];
+
+                if ($detail['amount'] <= 0){
+                    DB::rollBack();
+                    return $this->sendResponse(['status' => 105,'message' => 'Receipt Failed! Please try again!'], 'Sales Update failed', 104);
+                }
 
                 if ($receiptDetailsModel->fill($details)->save()) {
                     $sale = DB::table('sales')->where('id', '=', $detail['saleId'])->first();
@@ -321,6 +339,7 @@ class ReceiptController extends BaseController
      */
     public function cancel(Request $request, $receiptId): JsonResponse
     {
+
         try {
             // Validate request
             $request->validate([

@@ -1,5 +1,10 @@
 <?php
 
+use App\Http\Controllers\food\FoodBomController;
+use App\Http\Controllers\food\FoodProductionController;
+use App\Http\Controllers\food\FoodTypeController;
+use App\Http\Controllers\food\MenuComponentController;
+use App\Http\Controllers\food\MenuTypeController;
 use App\Http\Controllers\product\ProductCategoryController;
 use App\Http\Controllers\product\ProductPriceListController;
 use App\Http\Controllers\product\ProductsController;
@@ -41,6 +46,10 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
 
 //    Products per store id
     Route::get('store-products/{id}', [ProductsController::class, 'productsPerStore']);
+    Route::get('store-products-with-stock/{id}', [ProductsController::class, 'productsPerStoreWithStock']);
+
+//    Get all product classifications
+    Route::get('classifications', [ProductsController::class, 'getClassifications']);
 
 //    Update product classifications
     Route::post('update-classifications', [ProductsController::class, 'updateClassifications']);
@@ -117,5 +126,36 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
     Route::put('stock-taking/update-physical-count', [StockTakingController::class, 'updatePhysicalCount']);
     Route::put('stock-taking/process-session', [StockTakingController::class, 'processStockTaking']);
     Route::get('pending-stock-taking', [StockTakingController::class, 'getPendingStockTaking']);
+
+    // Food BOM (Bill of Materials) Routes
+    Route::resource('food-bom', FoodBomController::class);
+    Route::get('food-bom-product/{productId}', [FoodBomController::class, 'bomPerProduct']);
+    Route::get('food-bom-store/{storeId}', [FoodBomController::class, 'bomPerStore']);
+
+    // Food Production Routes
+    Route::resource('food-productions', FoodProductionController::class);
+    Route::get('food-productions-store/{storeId}', [FoodProductionController::class, 'productionsPerStore']);
+    Route::get('food-productions/{id}/details', [FoodProductionController::class, 'getProductionDetails']);
+    Route::post('food-productions/{id}/post', [FoodProductionController::class, 'postProduction']);
+    Route::post('food-productions/{id}/void', [FoodProductionController::class, 'voidProduction']);
+
+    // Food Types Routes
+    Route::resource('food-types', FoodTypeController::class);
+    Route::get('food-types-store/{storeId}', [FoodTypeController::class, 'foodTypesPerStore']);
+    Route::post('food-types/{id}/approve', [FoodTypeController::class, 'processApproval']);
+
+    // Menu Types Routes
+    Route::resource('menu-types', MenuTypeController::class);
+    Route::get('menu-types-store/{storeId}', [MenuTypeController::class, 'menuTypesPerStore']);
+    Route::post('menu-types/{id}/approve', [MenuTypeController::class, 'processApproval']);
+
+    // Product unit of measure
+    Route::get('product-uom/{productId}', [ProductsController::class, 'getProductUom']);
+
+    // Menu Components Routes
+    Route::resource('menu-components', MenuComponentController::class);
+    Route::get('menu-components-product/{menuProductId}', [MenuComponentController::class, 'componentsPerMenuProduct']);
+    Route::get('menu-components-product/{menuProductId}/active', [MenuComponentController::class, 'activeComponentsPerMenuProduct']);
+    Route::get('menu-components-type/{menuTypeId}', [MenuComponentController::class, 'componentsPerMenuType']);
 
 });

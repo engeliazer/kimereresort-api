@@ -4,7 +4,7 @@ namespace App\Http\Controllers\subscribers;
 
 use App\Http\Controllers\common\BaseController;
 use App\Models\DataValidation;
-use App\Models\subscriber\Subscriber;
+use App\Models\subscribers\Subscriber;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -89,6 +89,24 @@ class SubscriberController extends BaseController
         //return response
         return $this->sendResponse($subscriber, 'Subscriber retrieved successfully', 100);
 
+    }
+
+    /**
+     * Display the specified resource by reference number.
+     *
+     * @param string $referenceNo
+     * @return JsonResponse
+     */
+    public function showByReferenceNo(string $referenceNo): JsonResponse
+    {
+        // Get subscriber by reference_no
+        $subscriber = Subscriber::where('reference_no', $referenceNo)->first();
+
+        if (!$subscriber) {
+            return $this->sendResponse(null, 'Subscriber not found', 404);
+        }
+
+        return $this->sendResponse($subscriber, 'Subscriber retrieved successfully', 100);
     }
 
     /**

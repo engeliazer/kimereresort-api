@@ -8,6 +8,7 @@ use App\Models\services\ServiceCenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
 
 class ReportCategoriesController extends BaseController
 {
@@ -28,6 +29,7 @@ class ReportCategoriesController extends BaseController
 
         $reportCategories = ServiceCenter::join('report_categories', 'service_centers.id', '=', 'report_categories.store_id')
             ->where('service_centers.subscriber_id', $subscriber->subscriber_id)
+            ->where('report_categories.status', 'ACTIVE')
             ->select('report_categories.id', 'report_categories.name', 'report_categories.description', 'report_categories.type')
             ->get();
 
@@ -75,6 +77,18 @@ class ReportCategoriesController extends BaseController
             $reports = $reports['reports'];
         }else if ($id == 9) {
             $reports = $this->getExpenses($request);
+            $title = $reports['title'];
+            $reports = $reports['reports'];
+        }else if ($id == 10) {
+            $reports = $this->getPurchaseTrends($request);
+            $title = $reports['title'];
+            $reports = $reports['reports'];
+        }else if ($id == 11) {
+            $reports = $this->getADRReport($request);
+            $title = $reports['title'];
+            $reports = $reports['reports'];
+        }else if ($id == 12) {
+            $reports = $this->getRevPARReport($request);
             $title = $reports['title'];
             $reports = $reports['reports'];
         }else{
@@ -284,24 +298,44 @@ class ReportCategoriesController extends BaseController
             $storeId = $myStore;
         }
 
-        // Get subscriber details for filtering
-        $subscriber = DB::table('service_centers')->where('id', '=', $storeId)->first();
+        $subscriber = null;
+        if ($request->storeId == null || $request->storeId == '') {
+            $subscriber = DB::table('service_centers')->where('id', '=', $myStore)->first();
 
-        // Fetch requisitions vs sales comparison
-        $comparison = DB::table('vw_sales_vs_requisitions')
+            // Fetch requisitions vs sales comparison
+            $comparison = DB::table('vw_sales_vs_requisitions')
 //            ->whereBetween('created_at', [$fromDate, $toDate])
-            ->where('status', '=','PROCESSED')
-            ->whereExists(function ($query) use ($fromDate, $toDate) {
-                $query->select(DB::raw(1))
-                    ->from('stock_sessions as ss')
-                    ->whereColumn('ss.id', 'vw_sales_vs_requisitions.stock_session_id')
-                    ->whereBetween(DB::raw('DATE(ss.stock_date)'), [$fromDate, $toDate]);
-            })
-            ->select('from_store_name as store_name',
-                DB::raw('SUM(total_requisitions) AS total_requisitions'),
-                DB::raw('SUM(total_sales) AS total_sales'))
-            ->groupBy('from_store_name')
-            ->get();
+                ->where('status', '=', 'PROCESSED')
+                ->whereExists(function ($query) use ($fromDate, $toDate) {
+                    $query->select(DB::raw(1))
+                        ->from('stock_sessions as ss')
+                        ->whereColumn('ss.id', 'vw_sales_vs_requisitions.stock_session_id')
+                        ->whereBetween(DB::raw('DATE(ss.stock_date)'), [$fromDate, $toDate]);
+                })
+                ->select('from_store_name as store_name',
+                    DB::raw('SUM(total_requisitions) AS total_requisitions'),
+                    DB::raw('SUM(total_sales) AS total_sales'))
+                ->groupBy('from_store_name')
+                ->get();
+
+        }else {
+            // Fetch requisitions vs sales comparison
+            $comparison = DB::table('vw_sales_vs_requisitions')
+//            ->whereBetween('created_at', [$fromDate, $toDate])
+                ->where('status', '=', 'PROCESSED')
+                ->where('store_id', '=', $request->storeId)
+                ->whereExists(function ($query) use ($fromDate, $toDate) {
+                    $query->select(DB::raw(1))
+                        ->from('stock_sessions as ss')
+                        ->whereColumn('ss.id', 'vw_sales_vs_requisitions.stock_session_id')
+                        ->whereBetween(DB::raw('DATE(ss.stock_date)'), [$fromDate, $toDate]);
+                })
+                ->select('from_store_name as store_name',
+                    DB::raw('SUM(total_requisitions) AS total_requisitions'),
+                    DB::raw('SUM(total_sales) AS total_sales'))
+                ->groupBy('from_store_name')
+                ->get();
+        }
 
         // Prepare the report title
         $title = 'Requisitions vs Sales Report between ' . $fromDate . ' and ' . $toDate;
@@ -647,6 +681,368 @@ class ReportCategoriesController extends BaseController
 
             $title = 'Expenses Report between ' . $fromDate . ' and ' . $toDate . ' for ' . $subscriber->name . ' Store';
         }
+        return ['reports' => $reports, 'title' => $title];
+    }
+    protected function getPurchaseTrends($request): array
+    {
+        $storeId = $request->storeId;
+        $fromDate = $request->fromDate;
+        $toDate = $request->toDate;
+        $myStore = $request->myStore;
+
+        $subscriber = null;
+        if ($request->storeId == null || $request->storeId == '') {
+            $subscriber = DB::table('service_centers')->where('id', '=', $myStore)->first();
+
+            // product_id
+            // product_name
+            // category_name
+            // current_price
+            // previous_price
+            // variation_amount
+            // variation_percent
+            // quantity
+            // amount
+            // current_purchase_date
+            // previous_purchase_date
+            // reference_no
+            // prev_reference_no
+            // store_id
+            // store_name
+            // created_by_name
+
+            $reports = DB::table('vw_purchase_trends')
+                ->select('store_name',
+                    'product_name',
+                    'category_name',
+                    'current_price',
+                    'previous_price',
+                    'variation_amount',
+                    'variation_percent',
+                    'quantity',
+                    'amount',
+                    'current_purchase_date',
+                    'previous_purchase_date',
+                    'reference_no',
+                    'prev_reference_no',
+                    'store_name',
+                    'created_by_name')
+                ->whereBetween('current_purchase_date', [$fromDate, $toDate])
+                ->orderBy('current_purchase_date', 'desc')
+                ->get();
+
+            $title = 'Purchase Trends Report between ' . $fromDate . ' and ' . $toDate;
+
+        } else {
+            $subscriber = DB::table('service_centers')->where('id', '=', $storeId)->first();
+            $reports = DB::table('vw_purchase_trends')
+                ->where('store_id', $request->storeId)
+                ->select('store_name',
+                    'product_name',
+                    'category_name',
+                    'current_price',
+                    'previous_price',
+                    'variation_amount',
+                    'variation_percent',
+                    'quantity',
+                    'amount',
+                    'current_purchase_date',
+                    'previous_purchase_date',
+                    'reference_no',
+                    'prev_reference_no',
+                    'store_name',
+                    'created_by_name')
+                ->whereBetween('current_purchase_date', [$fromDate, $toDate])
+                ->orderBy('current_purchase_date', 'desc')
+                ->get();
+
+            $title = 'Purchase Trends Report between ' . $fromDate . ' and ' . $toDate . ' for ' . $subscriber->name . ' Store';
+        }
+
+        return ['reports' => $reports, 'title' => $title];
+    }
+
+    protected function getADRReport($request): array
+    {
+        $storeId = $request->storeId ?? 3; // Default to 3 if not specified
+        $fromDate = $request->fromDate;
+        $toDate = $request->toDate;
+        $myStore = $request->myStore;
+
+        $subscriber = DB::table('service_centers')->where('id', '=', $storeId)->first();
+        
+        if (!$subscriber) {
+            return ['reports' => [], 'title' => 'Store not found'];
+        }
+
+        // Get total rooms available (from lease_spaces with type accommodation)
+        $totalRoomsAvailable = DB::table('lease_spaces as ls')
+            ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
+            ->where('ls.store_id', $storeId)
+            ->where('lst.category', '=', 'Accommodation')
+            ->count();
+
+        // Get revenue from sales linked to active leases
+        $revenueData = DB::table('sales as s')
+            ->join('orders as o', 's.order_id', '=', 'o.id')
+            ->join('lease_bookings as lb', 'o.lease_id', '=', 'lb.id')
+            ->join('stock_sessions as ss', 's.stock_session_id', '=', 'ss.id')
+//            ->where('lb.status', '=', 'ACTIVE')
+            ->where('ss.store_id', $storeId)
+            ->whereExists(function ($query) use ($fromDate, $toDate) {
+                $query->select(DB::raw(1))
+                    ->from('stock_sessions as ss2')
+                    ->whereColumn('ss2.id', 's.stock_session_id')
+                    ->whereBetween(DB::raw('DATE(ss2.stock_date)'), [$fromDate, $toDate]);
+            })
+            ->select(
+                DB::raw('DATE(ss.stock_date) as report_date'),
+                DB::raw('SUM(s.total_amount) as total_revenue'),
+                DB::raw('COUNT(DISTINCT s.id) as sales_count')
+            )
+            ->groupBy(DB::raw('DATE(ss.stock_date)'))
+            ->orderBy('report_date', 'asc')
+            ->get();
+
+        // Get rooms sold per day from room_status_updates
+        // Match the working SQL query exactly
+        $roomsSoldData = DB::table('room_status_updates as rsu')
+            ->join('lease_spaces as ls', 'rsu.lease_space_id', '=', 'ls.id')
+            ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
+            ->where('rsu.status', '=', 'occupied')
+            ->where('ls.store_id', $storeId)
+            ->where('lst.category', '=', 'Accommodation')
+            ->whereBetween(DB::raw('DATE(rsu.status_date)'), [$fromDate, $toDate])
+            ->select(
+                DB::raw('DATE(rsu.status_date) as report_date'),
+                DB::raw('COUNT(DISTINCT rsu.lease_space_id) as rooms_sold')
+            )
+            ->groupBy(DB::raw('DATE(rsu.status_date)'))
+            ->orderBy('report_date', 'asc')
+            ->get();
+
+        // Merge revenue and rooms sold data by date
+        $revenueByDate = $revenueData->keyBy('report_date');
+        $roomsSoldByDate = $roomsSoldData->keyBy('report_date');
+
+        // Get all unique dates in the range
+        $allDates = [];
+        $currentDate = Carbon::parse($fromDate);
+        $endDate = Carbon::parse($toDate);
+        
+        while ($currentDate->lte($endDate)) {
+            $allDates[] = $currentDate->format('Y-m-d');
+            $currentDate->addDay();
+        }
+
+        // Build daily report
+        $dailyReports = [];
+        $totalRevenue = 0;
+        $totalRoomsSold = 0;
+        $daysWithData = 0;
+
+        foreach ($allDates as $date) {
+            $revenue = $revenueByDate->get($date);
+            $roomsSold = $roomsSoldByDate->get($date);
+            
+            $dayRevenue = $revenue ? (float)$revenue->total_revenue : 0;
+            $dayRoomsSold = $roomsSold ? (int)$roomsSold->rooms_sold : 0;
+            
+            // Calculate ADR for this day
+            $adr = $dayRoomsSold > 0 ? $dayRevenue / $dayRoomsSold : 0;
+            
+            if ($dayRevenue > 0 || $dayRoomsSold > 0) {
+                $daysWithData++;
+            }
+
+            $dailyReports[] = [
+                'date' => $date,
+                'total_revenue' => round($dayRevenue, 2),
+                'rooms_sold' => $dayRoomsSold,
+                'rooms_available' => $totalRoomsAvailable,
+                'adr' => round($adr, 2),
+                'occupancy_rate' => $totalRoomsAvailable > 0 ? round(($dayRoomsSold / $totalRoomsAvailable) * 100, 2) : 0
+            ];
+
+            $totalRevenue += $dayRevenue;
+            $totalRoomsSold += $dayRoomsSold;
+        }
+
+        // Calculate overall averages
+        $totalDays = count($allDates);
+        $totalRoomNightsAvailable = $totalRoomsAvailable * $totalDays;
+        $averageADR = $totalRoomsSold > 0 ? $totalRevenue / $totalRoomsSold : 0;
+        $averageOccupancy = $totalRoomNightsAvailable > 0 
+            ? ($totalRoomsSold / $totalRoomNightsAvailable) * 100 
+            : 0;
+
+        // Add summary row
+        $summary = [
+            'date' => 'Summary',
+            'total_revenue' => round($totalRevenue, 2),
+            'rooms_sold' => $totalRoomsSold,
+            'rooms_available' => $totalRoomsAvailable,
+            'total_room_nights_available' => $totalRoomNightsAvailable,
+            'adr' => round($averageADR, 2),
+            'occupancy_rate' => round($averageOccupancy, 2),
+            'total_days' => $totalDays,
+            'days_with_data' => $daysWithData
+        ];
+
+        $reports = [
+            'daily' => $dailyReports,
+            'summary' => $summary
+        ];
+
+        $title = 'Average Daily Rate (ADR) Report between ' . $fromDate . ' and ' . $toDate . ' for ' . $subscriber->name;
+
+        return ['reports' => $reports, 'title' => $title];
+    }
+
+    protected function getRevPARReport($request): array
+    {
+        $storeId = $request->storeId ?? 3; // Default to 3 if not specified
+        $fromDate = $request->fromDate;
+        $toDate = $request->toDate;
+        $myStore = $request->myStore;
+
+        $subscriber = DB::table('service_centers')->where('id', '=', $storeId)->first();
+        
+        if (!$subscriber) {
+            return ['reports' => [], 'title' => 'Store not found'];
+        }
+
+        // Get total rooms available (from lease_spaces with type accommodation)
+        $totalRoomsAvailable = DB::table('lease_spaces as ls')
+            ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
+            ->where('ls.store_id', $storeId)
+            ->where('lst.name', 'LIKE', '%accommodation%')
+            ->count();
+
+        // Get revenue from sales linked to active leases
+        $revenueData = DB::table('sales as s')
+            ->join('orders as o', 's.order_id', '=', 'o.id')
+            ->join('lease_bookings as lb', 'o.lease_id', '=', 'lb.id')
+            ->join('stock_sessions as ss', 's.stock_session_id', '=', 'ss.id')
+            ->where('lb.status', '=', 'ACTIVE')
+            ->where('ss.store_id', $storeId)
+            ->whereExists(function ($query) use ($fromDate, $toDate) {
+                $query->select(DB::raw(1))
+                    ->from('stock_sessions as ss2')
+                    ->whereColumn('ss2.id', 's.stock_session_id')
+                    ->whereBetween(DB::raw('DATE(ss2.stock_date)'), [$fromDate, $toDate]);
+            })
+            ->select(
+                DB::raw('DATE(ss.stock_date) as report_date'),
+                DB::raw('SUM(s.total_amount) as total_revenue')
+            )
+            ->groupBy(DB::raw('DATE(ss.stock_date)'))
+            ->orderBy('report_date', 'asc')
+            ->get();
+
+        // Get rooms sold per day from room_status_updates
+        // Match the working SQL query exactly
+        $roomsSoldData = DB::table('room_status_updates as rsu')
+            ->join('lease_spaces as ls', 'rsu.lease_space_id', '=', 'ls.id')
+            ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
+            ->where('rsu.status', '=', 'occupied')
+            ->where('ls.store_id', $storeId)
+            ->where('lst.category', '=', 'Accommodation')
+            ->whereBetween(DB::raw('DATE(rsu.status_date)'), [$fromDate, $toDate])
+            ->select(
+                DB::raw('DATE(rsu.status_date) as report_date'),
+                DB::raw('COUNT(DISTINCT rsu.lease_space_id) as rooms_sold')
+            )
+            ->groupBy(DB::raw('DATE(rsu.status_date)'))
+            ->orderBy('report_date', 'asc')
+            ->get();
+
+        // Merge revenue and rooms sold data by date
+        $revenueByDate = $revenueData->keyBy('report_date');
+        $roomsSoldByDate = $roomsSoldData->keyBy('report_date');
+
+        // Get all unique dates in the range
+        $allDates = [];
+        $currentDate = Carbon::parse($fromDate);
+        $endDate = Carbon::parse($toDate);
+        
+        while ($currentDate->lte($endDate)) {
+            $allDates[] = $currentDate->format('Y-m-d');
+            $currentDate->addDay();
+        }
+
+        // Build daily report
+        $dailyReports = [];
+        $totalRevenue = 0;
+        $totalRoomsSold = 0;
+        $daysWithData = 0;
+
+        foreach ($allDates as $date) {
+            $revenue = $revenueByDate->get($date);
+            $roomsSold = $roomsSoldByDate->get($date);
+            
+            $dayRevenue = $revenue ? (float)$revenue->total_revenue : 0;
+            $dayRoomsSold = $roomsSold ? (int)$roomsSold->rooms_sold : 0;
+            
+            // Calculate RevPAR for this day (Revenue / Rooms Available)
+            $revpar = $totalRoomsAvailable > 0 ? $dayRevenue / $totalRoomsAvailable : 0;
+            
+            // Calculate ADR for this day (for reference)
+            $adr = $dayRoomsSold > 0 ? $dayRevenue / $dayRoomsSold : 0;
+            
+            // Calculate Occupancy Rate
+            $occupancyRate = $totalRoomsAvailable > 0 ? ($dayRoomsSold / $totalRoomsAvailable) * 100 : 0;
+            
+            if ($dayRevenue > 0 || $dayRoomsSold > 0) {
+                $daysWithData++;
+            }
+
+            $dailyReports[] = [
+                'date' => $date,
+                'total_revenue' => round($dayRevenue, 2),
+                'rooms_sold' => $dayRoomsSold,
+                'rooms_available' => $totalRoomsAvailable,
+                'revpar' => round($revpar, 2),
+                'adr' => round($adr, 2),
+                'occupancy_rate' => round($occupancyRate, 2)
+            ];
+
+            $totalRevenue += $dayRevenue;
+            $totalRoomsSold += $dayRoomsSold;
+        }
+
+        // Calculate overall averages
+        $totalDays = count($allDates);
+        $totalRoomNightsAvailable = $totalRoomsAvailable * $totalDays;
+        $averageRevPAR = $totalRoomNightsAvailable > 0 
+            ? $totalRevenue / $totalRoomNightsAvailable 
+            : 0;
+        $averageADR = $totalRoomsSold > 0 ? $totalRevenue / $totalRoomsSold : 0;
+        $averageOccupancy = $totalRoomNightsAvailable > 0 
+            ? ($totalRoomsSold / $totalRoomNightsAvailable) * 100 
+            : 0;
+
+        // Add summary row
+        $summary = [
+            'date' => 'Summary',
+            'total_revenue' => round($totalRevenue, 2),
+            'rooms_sold' => $totalRoomsSold,
+            'rooms_available' => $totalRoomsAvailable,
+            'total_room_nights_available' => $totalRoomNightsAvailable,
+            'revpar' => round($averageRevPAR, 2),
+            'adr' => round($averageADR, 2),
+            'occupancy_rate' => round($averageOccupancy, 2),
+            'total_days' => $totalDays,
+            'days_with_data' => $daysWithData
+        ];
+
+        $reports = [
+            'daily' => $dailyReports,
+            'summary' => $summary
+        ];
+
+        $title = 'Revenue per Available Room (RevPAR) Report between ' . $fromDate . ' and ' . $toDate . ' for ' . $subscriber->name;
+
         return ['reports' => $reports, 'title' => $title];
     }
 }

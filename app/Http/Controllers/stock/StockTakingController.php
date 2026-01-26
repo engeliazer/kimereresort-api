@@ -4,6 +4,7 @@ namespace App\Http\Controllers\stock;
 
 use App\Http\Controllers\common\BaseController;
 use App\Models\common\Approval;
+use App\Models\stock\StockSession;
 use App\Models\stock\StockTakingSession;
 use App\Models\stock\StockTakingStatus;
 use Exception;
@@ -137,7 +138,8 @@ class StockTakingController extends BaseController
                 'start_date' => $request->start_date,
                 'end_date' => $request->end_date,
                 'created_by' => $request->created_by,
-                'updated_by' => $request->created_by
+                'updated_by' => $request->created_by,
+                'classification_id' => $request->classification_id
             ];
 
             $sessionId = DB::table('stock_taking_sessions')->insertGetId($sessionData);
@@ -153,6 +155,7 @@ class StockTakingController extends BaseController
                     'sts.reference_no',
                     'sts.stock_date',
                     'sts.status',
+                    'sts.classification_id',
                     'sts.description',
                     'sts.start_date',
                     'sts.end_date',
@@ -335,11 +338,19 @@ class StockTakingController extends BaseController
 
             if (!$existingStatus) {
                 // Get data from sales_stock_summary
-                $stockData = DB::table('sales_stock_summary')
-                    ->where('store_id', '=', $session->store_id)
-                    ->orWhere('store_id', '=', 0)
-                    ->whereIn('business_type', ['Products', 'Material'])
-                    ->get();
+                $query = DB::table('sales_stock_summary')
+                    ->where(function($q) use ($session) {
+                        $q->where('store_id', '=', $session->store_id)
+                          ->orWhere('store_id', '=', 0);
+                    })
+                    ->whereIn('business_type', ['Products', 'Material']);
+                
+                // Filter by classification_id if it's not 0
+                if (isset($session->classification_id) && $session->classification_id != 0) {
+                    $query->where('classification_id', '=', $session->classification_id);
+                }
+                
+                $stockData = $query->get();
 
                 // Insert the data into stock_taking_status table
                 $statusData = [];
@@ -355,7 +366,7 @@ class StockTakingController extends BaseController
                         'updated_at' => now()
                     ];
                 }
- 
+
                 if (!empty($statusData)) {
                     DB::table('stock_taking_status')->insert($statusData);
                 }
@@ -568,8 +579,8 @@ class StockTakingController extends BaseController
                 // If status is Approved, call the stock update procedure
                 if ($newStatus === 'Approved') {
                     // You may need to adjust how you get these values depending on your schema
-                    $stockSessionId = $session->stock_session_id ?? null;
-                    $customerId = $session->customer_id ?? null;
+                    $stockSessionId = StockSession::getActiveStockSession($storeId);
+                    $customerId = $session->customer_id ?? 1;
                     $procMessage = $this->updateStocksFromStockTaking(
                         $sessionId,
                         $stockSessionId,

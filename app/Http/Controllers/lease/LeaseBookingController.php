@@ -218,7 +218,7 @@ class LeaseBookingController extends BaseController
                 'quantity' => 'required|integer',
                 'rate' => 'required|numeric',
                 'total_price' => 'required|integer',
-                'notes' => 'required|string',
+                'notes' => 'nullable',
                 'created_by' => 'required|integer',
                 'updated_by' => 'nullable'
             ]);

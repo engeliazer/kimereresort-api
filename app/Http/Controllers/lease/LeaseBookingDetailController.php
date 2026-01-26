@@ -231,6 +231,16 @@ class LeaseBookingDetailController extends BaseController
         return $this->sendResponse($result, 'Success', 100);
 
     }
+    public function checkedInCustomers(Request $request, $storeId): JsonResponse
+    {
+        //get all lease types
+
+        $leaseTypes = DB::table('vw_active_check_ins')
+            ->get();
+
+        return $this->sendResponse($leaseTypes, 'Lease spaces retrieved successfully', 100);
+
+    }
 
     public function checkOut(Request $request): JsonResponse
     {
@@ -466,6 +476,7 @@ class LeaseBookingDetailController extends BaseController
                 ->join('lease_spaces as ls', 'rbd.lease_space_id', '=', 'ls.id')
                 ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
                 ->join('customers as c', 'lb.customer_id', '=', 'c.id')
+                ->join('companies as cn', 'c.company_id', '=', 'cn.id','left')
                 ->join('service_centers as sc', 'lb.store_id', '=', 'sc.id')
                 ->select([
                     // Room booking details
@@ -503,7 +514,8 @@ class LeaseBookingDetailController extends BaseController
                     'c.name as customer_name',
                     'c.phone as customer_phone',
                     'c.email as customer_email',
-                    
+                    'cn.name as company',
+
                     // Store info
                     'sc.name as store_name'
                 ])
@@ -590,7 +602,8 @@ class LeaseBookingDetailController extends BaseController
                 'customer_info' => [
                     'name' => $bookingDetails->first()->customer_name,
                     'phone' => $bookingDetails->first()->customer_phone,
-                    'email' => $bookingDetails->first()->customer_email
+                    'email' => $bookingDetails->first()->customer_email,
+                    'company_name' => $bookingDetails->first()->company,
                 ],
                 'space_info' => [
                     'name' => $bookingDetails->first()->space_name,

@@ -81,7 +81,7 @@ class StockMovementController extends BaseController
 
         $stock = DB::table('sales_stock_summary')
             ->where('store_id', '=', $storeId)
-            ->orWhere('store_id', '=', 0)
+//            ->orWhere('store_id', '=', 0)
             ->whereIn('business_type',  ['Products','Material'])
             ->get();
 

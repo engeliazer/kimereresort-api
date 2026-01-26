@@ -41,6 +41,7 @@ Route::prefix('lease')->middleware('auth:sanctum')->group(function () {
     Route::get('server-time', [LeaseBookingDetailController::class, 'checkServerTime']);
     Route::post('check-out', [LeaseBookingDetailController::class, 'checkOut']);
     Route::get('active-check-ins/{storeId}', [LeaseBookingDetailController::class, 'activeCheckIns']);
+    Route::get('checked-in-customers/{storeId}', [LeaseBookingDetailController::class, 'checkedInCustomers']);
     Route::get('booking-details-by-id/{leaseBookingId}', [LeaseBookingDetailController::class, 'getBookingDetails']);
     Route::post('daily-booking-checkin', [LeaseBookingDetailController::class, 'dailyBookingCheckin']);
     Route::post('cancel-booking-details', [LeaseBookingDetailController::class, 'cancelBookingDetails']);

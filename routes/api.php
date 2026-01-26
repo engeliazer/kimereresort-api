@@ -66,6 +66,8 @@ include __DIR__ . '/../app/HotelManagement/routes/api.php';
 Route::post('login', [AuthenticationController::class, 'login']);
 Route::post('create-user-super', [AuthenticationController::class, 'create']);
 Route::post('register-participant', [AuthenticationController::class, 'create']);
+// Public endpoint: get subscriber by reference number (no auth required)
+Route::get('subscriber-by-reference/{reference_no}', [SubscriberController::class, 'showByReferenceNo']);
 //    get Images
 //Route::get('/images/categories/{imageName}', [ImagesController::class, 'getImage']);
 
@@ -78,7 +80,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('users-list/{storeId}', [AuthenticationController::class, 'index']);
     //    Switch between user roles
     Route::post('switch-role', [AuthenticationController::class, 'switchUserRoles']);
-//    Resourceful endpoint for subscribers
+//    Resourceful endpoint for subscribers (protected)
     Route::resource('subscribers', SubscriberController::class);
 //    Reset user password
     Route::post('reset-password', [AuthenticationController::class, 'resetPassword']);

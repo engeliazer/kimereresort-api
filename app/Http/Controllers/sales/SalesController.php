@@ -127,21 +127,34 @@ class SalesController extends BaseController
             if ($saleModel->update($updates)) {
 
                 if ($request->status == 'APPROVED') {
-//                    Call procedure sp_cancel_sale (id)
+                    // Get order_id from deleted_sales
+                    $order_id = $prevSale->order_id;
+                    $reason = $request->description ?? 'Order cancellation approved';
+                    $cancelled_by = $request->updated_by;
 
                     try {
-                        // Call the stored procedure
-                        $result = DB::select('CALL sp_cancel_sale(?, @finalValue)', [
-                            $request->sale_id
+                        // Call the stored procedure sp_cancel_order
+                        DB::statement('CALL sp_cancel_order(?, ?, ?, @p_result_status, @p_result_message)', [
+                            $order_id,
+                            $cancelled_by,
+                            $reason
                         ]);
-                        // Retrieve the OUT parameter
-                        $finalValueResult = DB::select('SELECT @finalValue AS finalValue');
-                        $finalValue = $finalValueResult[0]->finalValue;
+                        
+                        // Retrieve the OUT parameters
+                        $result = DB::select('SELECT @p_result_status as status, @p_result_message as message');
+                        $p_status = $result[0]->status;
+                        $p_message = $result[0]->message;
 
-                        $result = ['status' => 100, 'message' => $finalValue,];
+                        if ($p_status == 100) {
+                            $result = ['status' => 100, 'message' => $p_message];
                         return $this->sendResponse($result, 'Sale Cancellation Approved Successfully', 201);
-                    }catch (\Exception $ex){
-
+                        } else {
+                            $result = ['status' => $p_status, 'message' => $p_message];
+                            return $this->sendResponse($result, 'Sale Cancellation Failed', 201);
+                        }
+                    } catch (\Exception $ex) {
+                        $result = ['status' => 0, 'message' => 'Error: ' . $ex->getMessage()];
+                        return $this->sendResponse($result, 'Error Approving Sale Cancellation', 201);
                     }
 
 
@@ -226,7 +239,7 @@ class SalesController extends BaseController
             } else {
 //                insert into deleted_sale_details select * from sale_details where sale_id = $sale_id
                 DB::table('deleted_sale_details')->insertUsing(
-                    ['id', 'sale_id', 'product_id', 'store_id', 'description', 'quantity', 'unit_price', 'subtotal', 'created_by', 'updated_by', 'created_at', 'updated_at', 'stock_session_id'],
+                    ['id', 'sale_id', 'product_id', 'store_id', 'description', 'quantity', 'unit_price', 'subtotal', 'created_by', 'updated_by', 'created_at', 'updated_at', 'stock_session_id','purchase_price'],
                     DB::table('sale_details')->where('sale_id', $sale_id)
                 );
 
@@ -246,7 +259,7 @@ class SalesController extends BaseController
 
 //                insert into deleted_order_details select * from order_details where order_id = $order_id
                 DB::table('deleted_order_details')->insertUsing(
-                    ['id', 'order_id', 'product_id', 'description', 'quantity', 'unit_price', 'subtotal', 'status', 'created_by', 'updated_by', 'created_at', 'updated_at', 'discount_rate'],
+                    ['id', 'order_id', 'product_id', 'description', 'quantity', 'unit_price', 'subtotal', 'status', 'created_by', 'updated_by', 'created_at', 'updated_at', 'discount_rate','purchase_price'],
                     DB::table('order_details')->where('order_id', $order_id)
                 );
 

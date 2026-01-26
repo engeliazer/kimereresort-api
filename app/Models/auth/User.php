@@ -141,8 +141,18 @@ class User extends Authenticatable
     public static function openStockSession($userId): void
     {
 //        get user stores from user service center
-        $stores = DB::table('user_service_centers')
-            ->where('user_id', '=', $userId)
+//        $stores = DB::table('user_service_centers')
+//            ->where('user_id', '=', $userId)
+//            ->get();
+
+        $stores = DB::table('user_service_centers as usc')
+            ->where('usc.user_id', $userId)
+            ->whereNotExists(function ($query) {
+                $query->select(DB::raw(1))
+                    ->from('stock_sessions as ss')
+                    ->whereColumn('ss.store_id', 'usc.store_id')
+                    ->where('ss.status', 'UNVERIFIED');
+            })
             ->get();
 
         foreach ($stores as $store) {

@@ -103,163 +103,70 @@ class OrdersController extends BaseController
      */
     public function store(Request $request): JsonResponse
     {
-        //Create order and order details
-
-//        begin a transaction
-        DB::beginTransaction();
-        $order = new Orders();
-
+        // Validate request (keep in PHP)
         $orderDetails = $request->orderDetails;
         $orderSummary = $request->orderSummary;
-        $customer_id = $orderSummary['customer_id'];
-        $store_id = $orderSummary['store_id'];
-        $orderNumber = Orders::createOrderNumber($store_id, $customer_id);
-        $createdBy = $orderSummary['created_by'];
 
-        $date = Carbon::now();
-        $parsedDate = Carbon::parse($date);
-
-//        $orderId = 1 + Orders::createMaximumOrderId();
-//        get current stock session id
-        $stockSession = DB::table('stock_sessions')->where('store_id', $store_id)->whereNot('status', 'VERIFIED')->first();
-
-
-//        prepare order summary into a variable
-        $orderSummaryDetails = ['customer_id' => $orderSummary['customer_id'],
-            'store_id' => $orderSummary['store_id'],
-            'order_date' => $orderSummary['order_date'],
-            'total_amount' => $orderSummary['total_amount'],
-            'created_by' => $orderSummary['created_by'],
-            'order_number' => $orderNumber,
-            'status' => $orderSummary['status'],
-            'stock_session_id' => $stockSession->id,
-        ];
-
-        $order->fill($orderSummaryDetails);
-        if ($order->save($orderSummaryDetails)) {
-            $order_id = $order->id;
-
-            if (isset($orderSummary['tableName']) && !$orderSummary['tableName'] == '') {
-                $tableModel = new TableBilling();
-                $tableDetails = [
-                    'order_id' => $order_id,
-                    'name' => $orderSummary['tableName'],
-                    'description' => $orderSummary['tableDescription'] ?? $orderSummary['tableName'],
-                    'bill_amount' => $orderSummary['total_amount'],
-                    'status' => $orderSummary['status'] == 'COMPLETED' ? 'OPEN' : $orderSummary['status'],
-                    'stock_session_id' => $stockSession->id,
-                    'created_by' => $createdBy,
-                    'updated_by' => $createdBy,
-                ];
-                if (!$tableModel->fill($tableDetails)->save()) {
-                    DB::rollBack();
-                    $result = ['status' => 'error', 'message' => 'Table billing not saved'];
-                    return $this->sendResponse($result, 'Table billing not saved', 103);
-                }
-            }
-
-            foreach ($orderDetails as $orderDetail) {
-                $details = new OrderDetails();
-
-//                prepare order details into a variable
-                $items = [
-                    'order_id' => $order_id,
-                    'product_id' => $orderDetail['product_id'],
-                    'quantity' => $orderDetail['quantity'],
-                    'unit_price' => $orderDetail['sell_price'],
-                    'subtotal' => $orderDetail['amount'],
-                    'created_by' => $createdBy,
-                    'discount_rate' => $orderDetail['discount'],
-                    'description' => $orderDetail['description'],
-                    'status' => isset($orderSummary['tableName']) && !$orderSummary['tableName'] == '' ? 'WAITING': $orderSummary['status'],
-                ];
-
-                if ($details->create($items)) {
-
-                } else {
-                    DB::rollBack();
-                    $result = ['status' => 'error', 'message' => 'Order details not saved'];
-                    return $this->sendResponse($result, 'Order details not saved', 103);
-                }
-
-            }
-
-            if ($orderSummary['status'] == 'COMPLETED') {
-
-//                        Keep sales record using sales model
-                $sales = new Sales();
-                $salesSummary = ['order_id' => $order_id, 'store_id' => $orderSummary['store_id'], 'total_amount' => $orderSummary['total_amount'], 'created_by' => $createdBy,];
-
-                $sales->fill($salesSummary);
-                if ($sales->save()) {
-//                            Save sale details using sales details model
-
-                    foreach ($orderDetails as $orderDetail) {
-                        $saleDetails = new SaleDetails();
-                        $sales_id = $sales->id;
-
-                        $stockSession = DB::table('stock_sessions')->where('store_id', $order['store_id'])->whereNot('status', 'VERIFIED')->first();
-                        $saleDetails = new SaleDetails();
-                        $saleDetailsItems = [
-                            'sale_id' => $sales_id,
-                            'product_id' => $orderDetail['product_id'],
-                            'quantity' => $orderDetail['quantity'],
-                            'unit_price' => $orderDetail['sell_price'],
-                            'subtotal' => $orderDetail['amount'],
-                            'description' => $orderDetail['description'],
-                            'created_by' => $createdBy,
-                            'discount_rate' => $orderDetail['discount'],
-                            'store_id' => $orderSummary['store_id'],
-                            'stock_session_id' => $stockSession ? $stockSession->id : 0,
-                        ];
-
-                        if (!$saleDetails->fill($saleDetailsItems)->save()) {
-                            DB::rollBack();
-                            $result = ['status' => 103, 'message' => 'Sales details not saved'];
-                            return $this->sendResponse($result, 'Sales details not saved', 103);
-                        }
-
-                        $stockSession = DB::table('stock_sessions')->where('store_id', $order['store_id'])->whereNot('status', 'VERIFIED')->first();
-
-                        $details = [
-                            'product_id' => $orderDetail['product_id'],
-                            'from_store_id' => $orderSummary['store_id'],
-                            'to_store_id' => 1,
-                            'quantity' => $orderDetail['quantity'],
-                            'activity' => 'New Sale',
-                            'description' => 'Direct Sale',
-                            'movement_date' => $parsedDate,
-                            'created_by' => $orderSummary['created_by'],
-                            'stock_session_id' => $stockSession ? $stockSession->id : 0,
-                        ];
-
-                        $clearedStock = StockMovement::saveMovement($details, false, 'New Sale','Addition');
-                        if (!$clearedStock) {
-                            DB::rollBack();
-                            $result = ['status' => 103, 'message' => 'Sales details not saved'];
-                            return $this->sendResponse($result, 'Sales details not saved', 103);
-                        }
-
-                    }
-                } else {
-                    DB::rollBack();
-                    $result = ['status' => 103, 'message' => 'Sales details not saved'];
-                    return $this->sendResponse($result, 'Sales details not saved', 103);
-                }
-
-
-            }
-            DB::commit();
-            $result = ['status' => 100, 'order_id' => $order_id, 'message' => 'Order saved successfully'];
-            return $this->sendResponse($result, 'Order saved successfully', 200);
-
-        } else {
-            DB::rollBack();
-
-            $result = ['status' => 103, 'message' => 'Order not saved'];
-            return $this->sendResponse($result, 'Order not saved', 103);
+        if (!isset($orderSummary) || !isset($orderDetails)) {
+            $result = ['status' => 400, 'message' => 'Order summary and details are required'];
+            return $this->sendResponse($result, 'Invalid request', 400);
         }
 
+        try {
+            // Prepare order details as JSON for stored procedure
+            $orderDetailsJson = json_encode($orderDetails);
+
+            // Call sp_create_order stored procedure
+            DB::select('CALL sp_create_order(?, ?, ?, ?, ?, ?, ?, ?, ?, @p_result_status, @p_result_message, @p_order_id)', [
+                $orderSummary['customer_id'],
+                $orderSummary['store_id'],
+                $orderSummary['order_date'],
+                $orderSummary['total_amount'],
+                $orderSummary['created_by'],
+                $orderSummary['status'],
+                $orderSummary['tableName'] ?? null,
+                $orderSummary['tableDescription'] ?? null,
+                $orderDetailsJson
+            ]);
+
+            // Get OUT parameters
+            $result = DB::select('SELECT @p_result_status as status, @p_result_message as message, @p_order_id as order_id');
+            $status = $result[0]->status ?? 0;
+            $message = $result[0]->message ?? 'Unknown error';
+            $order_id = $result[0]->order_id ?? null;
+
+            if ($status == 100 && $order_id) {
+                // If order was created with COMPLETED status, call sp_complete_order
+            if ($orderSummary['status'] == 'COMPLETED') {
+                    DB::select('CALL sp_complete_order(?, ?, @p_result_status, @p_result_message)', [
+                        $order_id,
+                        $orderSummary['created_by']
+                    ]);
+
+                    // Get completion result
+                    $completionResult = DB::select('SELECT @p_result_status as status, @p_result_message as message');
+                    $completionStatus = $completionResult[0]->status ?? 0;
+                    $completionMessage = $completionResult[0]->message ?? 'Unknown error';
+
+                    if ($completionStatus == 100) {
+                        $result = ['status' => 100, 'order_id' => $order_id, 'message' => 'Order created and completed successfully'];
+                        return $this->sendResponse($result, 'Order created and completed successfully', 200);
+                    } else {
+                        $result = ['status' => $completionStatus, 'order_id' => $order_id, 'message' => $completionMessage];
+                        return $this->sendResponse($result, $completionMessage, 200);
+                    }
+                } else {
+                    $result = ['status' => 100, 'order_id' => $order_id, 'message' => 'Order created successfully'];
+                    return $this->sendResponse($result, 'Order created successfully', 200);
+                }
+            } else {
+                $result = ['status' => $status, 'message' => $message];
+                return $this->sendResponse($result, $message, 200);
+            }
+        } catch (\Exception $ex) {
+            $result = ['status' => 500, 'message' => 'Error creating order: ' . $ex->getMessage()];
+            return $this->sendResponse($result, 'Error creating order', 500);
+        }
     }
 
     /**
@@ -321,13 +228,55 @@ class OrdersController extends BaseController
     public function update(Request $request, $id): JsonResponse
     {
         $updates = $request->all();
-        $updateStatus = Orders::completeOrder($updates, $id);
+        
+        // If status is being set to COMPLETED, use stored procedure
+        if (isset($updates['status']) && $updates['status'] == 'COMPLETED') {
+            try {
+                $updated_by = $updates['updated_by'] ?? $request->user()->id ?? 1;
+                
+                // Call sp_complete_order stored procedure
+                DB::select('CALL sp_complete_order(?, ?, @p_result_status, @p_result_message)', [
+                    $id,
+                    $updated_by
+                ]);
 
-        if ($updateStatus['status'] == 100) {
+                // Get OUT parameters
+                $result = DB::select('SELECT @p_result_status as status, @p_result_message as message');
+                $status = $result[0]->status ?? 0;
+                $message = $result[0]->message ?? 'Unknown error';
+
+                if ($status == 100) {
+                    $result = ['status' => 100, 'message' => 'Order completed successfully'];
+                    return $this->sendResponse($result, 'Order completed successfully', 200);
+                } else {
+                    $result = ['status' => $status, 'message' => $message];
+                    return $this->sendResponse($result, $message, 200);
+                }
+            } catch (\Exception $ex) {
+                $result = ['status' => 500, 'message' => 'Error completing order: ' . $ex->getMessage()];
+                return $this->sendResponse($result, 'Error completing order', 500);
+            }
+        } else {
+            // For other updates, use the existing model update (non-COMPLETED status updates)
+            $order = Orders::find($id);
+            if (!$order) {
+                $result = ['status' => 404, 'message' => 'Order not found'];
+                return $this->sendResponse($result, 'Order not found', 404);
+            }
+
+            // Exclude fields that shouldn't be updated
+            $excludeFields = ['id', 'created_by', 'created_at', 'order_number'];
+            foreach ($excludeFields as $field) {
+                unset($updates[$field]);
+            }
+
+            if ($order->update($updates)) {
             $result = ['status' => 100, 'message' => 'Order updated successfully'];
             return $this->sendResponse($result, 'Order updated successfully', 200);
         } else {
-            return $this->sendResponse($updateStatus, 'Order updated failed', 200);
+                $result = ['status' => 500, 'message' => 'Order update failed'];
+                return $this->sendResponse($result, 'Order update failed', 500);
+            }
         }
     }
 

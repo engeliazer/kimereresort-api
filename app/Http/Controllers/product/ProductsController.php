@@ -69,6 +69,56 @@ class ProductsController extends BaseController
         return $this->sendResponse($result, 'Error Retrieving Products', 201);
     }
 
+    /**
+     * Get products for a specific store that have stock entries (available in stock_statuses)
+     */
+    public function productsPerStoreWithStock(Request $request, $id): JsonResponse
+    {
+        $classification = $request->classification;
+        $classifications = DB::table('product_classifications')->get();
+
+        $baseQuery = DB::table('products as p')
+            ->join('product_categories as pc', 'p.category_id', '=', 'pc.id')
+            ->join('stock_statuses as ss', function($join) use ($id) {
+                $join->on('p.id', '=', 'ss.product_id')
+                     ->where('ss.store_id', '=', $id);
+            })
+            ->leftJoin('product_classifications as pcl', 'p.classification_id', '=', 'pcl.id')
+            ->leftJoin('unit_of_measures as uom', 'p.measure_id', '=', 'uom.id')
+            ->select(
+                'p.*',
+                'pc.name as category_name',
+                'pcl.name as classification_name',
+                'ss.quantity as stock_quantity',
+                'ss.activity as stock_activity',
+                'uom.name as unit_name',
+                'uom.short_name as unit_abbr'
+            );
+
+        if ($classification !== null && $classification !== '' && $classification !== 'null') {
+            if ($classification == 'unclassified') {
+                $baseQuery->whereNull('p.classification_id');
+            } else {
+                $baseQuery->where('p.classification_id', '=', $classification);
+            }
+        }
+
+        $products = $baseQuery->orderBy('p.name', 'asc')->get();
+
+        if ($products) {
+            $result = [
+                'status' => 101,
+                'message' => 'Products with stock retrieved successfully',
+                'products' => $products,
+                'classifications' => $classifications
+            ];
+            return $this->sendResponse($result, 'Products with stock retrieved successfully', 201);
+        }
+
+        $result = ['status' => 103, 'message' => 'Error retrieving products with stock'];
+        return $this->sendResponse($result, 'Error retrieving products with stock', 201);
+    }
+
     public function unApprovedCategories($id): JsonResponse
     {
         //get categories using store id
@@ -189,6 +239,84 @@ class ProductsController extends BaseController
     public function edit($id)
     {
         //
+    }
+
+    /**
+     * Get unit of measure for a specific product.
+     */
+    public function getProductUom($productId): JsonResponse
+    {
+        $uom = DB::table('products as p')
+            ->leftJoin('unit_of_measures as u', 'p.measure_id', '=', 'u.id')
+            ->select(
+                'p.id as product_id',
+                'p.name as product_name',
+                'p.measure_id',
+                'u.name as unit_name',
+                'u.short_name as unit_abbr',
+                DB::raw('NULL as unit_description')
+            )
+            ->where('p.id', '=', $productId)
+            ->first();
+
+        if (!$uom) {
+            return $this->sendResponse(null, 'Product not found', 404);
+        }
+
+        $result = [
+            'status' => 101,
+            'message' => 'Unit of measure retrieved successfully',
+            'uom' => $uom,
+        ];
+
+        return $this->sendResponse($result, 'Unit of measure retrieved successfully', 201);
+    }
+
+    /**
+     * Get all product classifications
+     */
+    public function getClassifications(): JsonResponse
+    {
+        try {
+            $classifications = DB::table('product_classifications')
+                ->select('id', 'name', 'description')
+                ->orderBy('name', 'asc')
+                ->get();
+
+            if ($classifications->isNotEmpty()) {
+                // Map the classifications to include label and value for dropdowns
+                $formattedClassifications = $classifications->map(function ($classification) {
+                    return [
+                        'id' => $classification->id,
+                        'value' => $classification->id,
+                        'name' => $classification->name,
+                        'label' => $classification->name,
+                        'description' => $classification->description
+                    ];
+                });
+
+                return $this->sendResponse([
+                    'status' => 100,
+                    'message' => 'Product classifications retrieved successfully',
+                    'classifications' => $formattedClassifications,
+                    'total' => $formattedClassifications->count()
+                ], 'Product classifications retrieved successfully', 200);
+            }
+
+            return $this->sendResponse([
+                'status' => 404,
+                'message' => 'No product classifications found',
+                'classifications' => [],
+                'total' => 0
+            ], 'No product classifications found', 404);
+
+        } catch (\Exception $e) {
+            return $this->sendResponse([
+                'status' => 500,
+                'message' => 'Error retrieving product classifications',
+                'error' => $e->getMessage()
+            ], 'Error retrieving product classifications', 500);
+        }
     }
 
     /**
