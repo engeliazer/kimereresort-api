@@ -91,6 +91,12 @@ class ReportsController extends BaseController
         // Load the view and pass data to it
         $html = View::make('purchaseRequest', $data)->render();
 
+        // Create temp directory if it doesn't exist
+        $tempDir = storage_path('app/mpdf/tmp');
+        if (!file_exists($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        
         // Create an instance of mPDF (v8.2+ uses array configuration)
         $mpdf = new Mpdf([
             'mode' => 'utf-8',
@@ -100,7 +106,8 @@ class ReportsController extends BaseController
             'margin_top' => 20,
             'margin_bottom' => 10,
             'margin_header' => 9,
-            'margin_footer' => 9
+            'margin_footer' => 9,
+            'tempDir' => $tempDir
         ]);
 
         // Get the absolute path of the watermark image
@@ -240,6 +247,12 @@ class ReportsController extends BaseController
         // Load the view and pass data to it
         $html = View::make('leaseInvoice', $data)->render();
 
+        // Create temp directory if it doesn't exist
+        $tempDir = storage_path('app/mpdf/tmp');
+        if (!file_exists($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        
         // Create an instance of mPDF (v8.2+ uses array configuration)
         $mpdf = new Mpdf([
             'mode' => 'utf-8',
@@ -249,7 +262,8 @@ class ReportsController extends BaseController
             'margin_top' => 16,
             'margin_bottom' => 16,
             'margin_header' => 9,
-            'margin_footer' => 9
+            'margin_footer' => 9,
+            'tempDir' => $tempDir
         ]);
 
         // Write the rendered HTML to mPDF
@@ -387,6 +401,12 @@ class ReportsController extends BaseController
         // Load the view and pass data to it
         $html = View::make('inHouseBillsInvoice', $data)->render();
 
+        // Create temp directory if it doesn't exist
+        $tempDir = storage_path('app/mpdf/tmp');
+        if (!file_exists($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        
         // Create an instance of mPDF (v8.2+ uses array configuration)
         $mpdf = new Mpdf([
             'mode' => 'utf-8',
@@ -396,7 +416,8 @@ class ReportsController extends BaseController
             'margin_top' => 16,
             'margin_bottom' => 16,
             'margin_header' => 9,
-            'margin_footer' => 9
+            'margin_footer' => 9,
+            'tempDir' => $tempDir
         ]);
 
         // Write the rendered HTML to mPDF
