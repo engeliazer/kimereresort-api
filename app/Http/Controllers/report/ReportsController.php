@@ -76,18 +76,48 @@ class ReportsController extends BaseController
 
 
         // Get logo image as base64 data URI for PDF (more reliable than file paths)
-        $logoPath = public_path('storage/images/kimere.png');
-        if (!file_exists($logoPath)) {
-            $logoPath = storage_path('app/public/images/kimere.png');
-        }
+        // Try multiple possible locations and image names
+        $possiblePaths = [
+            public_path('storage/images/kimere.png'),
+            storage_path('app/public/images/kimere.png'),
+            public_path('storage/images/logo.png'),
+            storage_path('app/public/images/logo.png'),
+            public_path('storage/images/logo-bwm.png'),
+            storage_path('app/public/images/logo-bwm.png'),
+        ];
         
         $logoDataUri = '';
-        if (file_exists($logoPath)) {
-            $imageData = file_get_contents($logoPath);
-            $imageInfo = getimagesize($logoPath);
-            $mimeType = $imageInfo['mime'] ?? 'image/png';
-            $logoDataUri = 'data:' . $mimeType . ';base64,' . base64_encode($imageData);
+        $foundPath = null;
+        
+        foreach ($possiblePaths as $logoPath) {
+            if (file_exists($logoPath) && is_readable($logoPath)) {
+                try {
+                    $imageData = file_get_contents($logoPath);
+                    if ($imageData === false || empty($imageData)) {
+                        continue;
+                    }
+                    
+                    $imageInfo = @getimagesize($logoPath);
+                    if ($imageInfo !== false && isset($imageInfo['mime'])) {
+                        $mimeType = $imageInfo['mime'];
+                        $logoDataUri = 'data:' . $mimeType . ';base64,' . base64_encode($imageData);
+                        $foundPath = $logoPath;
+                        break; // Found and encoded successfully
+                    }
+                } catch (\Exception $e) {
+                    // Continue to next path if this one fails
+                    continue;
+                }
+            }
         }
+        
+        // Log if no image was found (for debugging)
+        if (empty($logoDataUri)) {
+            \Log::warning('Logo image not found for purchase request PDF. Tried paths: ' . implode(', ', $possiblePaths));
+        }
+        
+        // Also pass the found path as fallback
+        $logoPathForFallback = $foundPath ?: (file_exists(public_path('storage/images/logo.png')) ? public_path('storage/images/logo.png') : '');
         
         $data = [
             'requestSummary' => $report,
@@ -100,7 +130,8 @@ class ReportsController extends BaseController
             'reportDetails' => $reportDetails,
             'numericColumnTotals' => $numericColumnTotals,
             'approvals' => $approvals,
-            'logo_data_uri' => $logoDataUri
+            'logo_data_uri' => $logoDataUri,
+            'logo_path' => $logoPathForFallback
         ];
 
         // Load the view and pass data to it
