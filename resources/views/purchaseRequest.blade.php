@@ -127,18 +127,19 @@
         }
 
         .data-table thead {
-            background: linear-gradient(135deg, #365e7d 0%, #4a7ba7 100%);
+            background: #365e7d;
         }
 
         .data-table th {
+            background: #365e7d;
             color: #ffffff;
             padding: 10px 8px;
             text-align: left;
-            font-weight: 600;
-            font-size: 10px;
+            font-weight: 700;
+            font-size: 11px;
             border: 1px solid #2a4a6a;
             text-transform: uppercase;
-            letter-spacing: 0.3px;
+            letter-spacing: 0.5px;
         }
 
         .data-table td {
