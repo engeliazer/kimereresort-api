@@ -75,10 +75,18 @@ class ReportsController extends BaseController
             ->get();
 
 
-        // Get logo path for PDF (absolute path required for mPDF)
+        // Get logo image as base64 data URI for PDF (more reliable than file paths)
         $logoPath = public_path('storage/images/kimere.png');
         if (!file_exists($logoPath)) {
             $logoPath = storage_path('app/public/images/kimere.png');
+        }
+        
+        $logoDataUri = '';
+        if (file_exists($logoPath)) {
+            $imageData = file_get_contents($logoPath);
+            $imageInfo = getimagesize($logoPath);
+            $mimeType = $imageInfo['mime'] ?? 'image/png';
+            $logoDataUri = 'data:' . $mimeType . ';base64,' . base64_encode($imageData);
         }
         
         $data = [
@@ -92,7 +100,7 @@ class ReportsController extends BaseController
             'reportDetails' => $reportDetails,
             'numericColumnTotals' => $numericColumnTotals,
             'approvals' => $approvals,
-            'logo_path' => $logoPath
+            'logo_data_uri' => $logoDataUri
         ];
 
         // Load the view and pass data to it

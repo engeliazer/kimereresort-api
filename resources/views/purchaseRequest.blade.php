@@ -90,7 +90,11 @@
 {{--<div class="header">--}}
 {{--    <p>Printed by: <b>@php echo $printed_by; @endphp</b></p>--}}
 {{--</div>--}}
-<img class="logo" src="{{ $logo_path ?? public_path('storage/images/kimere.png') }}" alt="Your Logo">
+@if(!empty($logo_data_uri))
+<img class="logo" src="{{ $logo_data_uri }}" alt="Your Logo">
+@else
+<img class="logo" src="{{ public_path('storage/images/kimere.png') }}" alt="Your Logo">
+@endif
 <div style="font-size: x-large; margin-top: -10px;">{{ $subscriber_name }}</div>
 <div style="color: #365e7d">{{ $store_name }}</div>
 
