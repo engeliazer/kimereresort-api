@@ -476,16 +476,69 @@ class StockRequisitionController extends BaseController
             return $this->sendResponse(['status' => 103, 'message' => 'Stock requisition not found'], 'Stock requisition not found', 100);
         }
 
+        // Determine approval step metadata (level_id, is_final, next_level_id)
+        // The frontend sends: level_id and approval_process_id as process_id in the request
+        $request->validate([
+            'level_id'   => 'required|integer|min:1',
+            'process_id' => 'required|integer|exists:approval_processes,id',
+        ]);
+
+        $currentStep = DB::table('approval_steps')
+            ->where('process_id', $request->process_id)
+            ->where('level_id', $request->level_id)
+            ->where('is_active', true)
+            ->first();
+
+        if (!$currentStep) {
+            DB::rollBack();
+            return $this->sendResponse(
+                [
+                    'status'  => 103,
+                    'message' => 'Approval step not found for given process and level',
+                ],
+                'Approval step not found for given process and level',
+                400
+            );
+        }
+
+        $isReturned = strtoupper((string) $request->status) === 'RETURNED';
+
+        // Compute next_level_id: when RETURNED, next step is the *previous* level; otherwise the next level
+        $nextLevelId = null;
+        if ($isReturned) {
+            $previousStep = DB::table('approval_steps')
+                ->where('process_id', $request->process_id)
+                ->where('is_active', true)
+                ->where('level_id', '<', $currentStep->level_id)
+                ->orderByDesc('level_id')
+                ->first();
+            $nextLevelId = $previousStep ? $previousStep->level_id : null;
+        } else {
+            if (!$currentStep->is_final) {
+                $nextStep = DB::table('approval_steps')
+                    ->where('process_id', $request->process_id)
+                    ->where('is_active', true)
+                    ->where('level_id', '>', $currentStep->level_id)
+                    ->orderBy('level_id')
+                    ->first();
+                $nextLevelId = $nextStep ? $nextStep->level_id : null;
+            }
+        }
 
         $approvalDetails = [
-            'store_id' => $stockRequisition->to_store_id,
-            'process_name' => 'STOCK REQUISITION',
-            'process_id' => $id,
-            'description' => $request->description,
-            'previous_status' => $stockRequisition->status,
-            'status' => $request->status,
-            'created_by' => $request->updated_by,
-            'updated_by' => $request->updated_by
+            'store_id'       => $stockRequisition->to_store_id,
+            'process_name'   => 'STOCK REQUISITION',
+            // Business record id (stock_requisitions.id)
+            'process_id'     => $id,
+            'description'    => $request->description,
+            'previous_status'=> $stockRequisition->status,
+            'status'         => $request->status,
+            'created_by'     => $request->updated_by,
+            'updated_by'     => $request->updated_by,
+            // Approval step tracking: when RETURNED, next_level_id is the previous step we sent back to
+            'level_id'       => $currentStep->level_id,
+            'is_final'       => $isReturned ? false : (bool) $currentStep->is_final,
+            'next_level_id'  => $nextLevelId,
         ];
 
         $stockSessionId = DB::table('stock_sessions')

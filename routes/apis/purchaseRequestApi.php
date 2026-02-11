@@ -14,5 +14,7 @@ Route::prefix('purchase-request')->middleware('auth:sanctum')->group(function ()
     Route::get('pending-requests/{id}', [PurchaseRequestController::class, 'pendingPurchaseRequests']);
     Route::get('approved-requests/{id}', [PurchaseRequestController::class, 'approvedPurchaseRequests']);
     Route::post('approve-request', [PurchaseRequestController::class, 'approveRequest']);
+    Route::get('unpurchased-products/{id}', [PurchaseRequestController::class, 'unPurchasedProducts']);
+    Route::get('unspent-amount/{id}', [PurchaseRequestController::class, 'unspentAmount']);
 
 });

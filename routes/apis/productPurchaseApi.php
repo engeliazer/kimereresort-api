@@ -19,5 +19,6 @@ Route::prefix('purchases')->middleware('auth:sanctum')->group(function () {
     Route::get('approved-requests/{id}', [PurchaseRequestController::class, 'approvedPurchaseRequests']);
     Route::post('approve-request', [PurchaseRequestController::class, 'approveRequest']);
     Route::post('additional-item', [PurchaseRequestController::class, 'additionalPurchaseProductItem']);
+    Route::get('incomplete-product-purchases/{id}', [PurchaseRequestController::class, 'incompleteProductPurchases']);
 
 });

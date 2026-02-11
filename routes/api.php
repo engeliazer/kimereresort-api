@@ -50,6 +50,8 @@ include __DIR__ . '/apis/reportsApi.php';
 include __DIR__ . '/apis/productPurchaseApi.php';
 // Include hotel management routes
 include __DIR__ . '/apis/hotelManagementApi.php';
+// Include approval routes
+include __DIR__ . '/apis/approvalApi.php';
 // Include hotel management module routes
 include __DIR__ . '/../app/HotelManagement/routes/api.php';
 /*

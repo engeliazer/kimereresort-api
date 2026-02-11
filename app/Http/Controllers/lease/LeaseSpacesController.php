@@ -124,6 +124,51 @@ class LeaseSpacesController extends BaseController
      */
     public function destroy(string $id)
     {
-        //
+        // Delete a single lease space and all related data safely
+        try {
+            DB::beginTransaction();
+
+            $space = LeaseSpace::find($id);
+            if (!$space) {
+                DB::rollBack();
+                return $this->sendResponse(
+                    ['status' => 103, 'message' => 'Lease space not found'],
+                    'Lease space not found',
+                    100
+                );
+            }
+
+            // Delete dependent records referencing this space
+            DB::table('lease_space_daily_statuses')
+                ->where('lease_space_id', $id)
+                ->delete();
+
+            DB::table('leases')
+                ->where('lease_space_id', $id)
+                ->delete();
+
+            DB::table('lease_bookings')
+                ->where('lease_space_id', $id)
+                ->delete();
+
+            // Finally delete the space itself
+            $space->delete();
+
+            DB::commit();
+
+            return $this->sendResponse(
+                ['status' => 100, 'message' => 'Lease space and related records deleted successfully'],
+                'Lease space and related records deleted successfully',
+                100
+            );
+        } catch (Exception $e) {
+            DB::rollBack();
+
+            return $this->sendResponse(
+                ['status' => 105, 'message' => $e->getMessage()],
+                'Lease space delete failed',
+                400
+            );
+        }
     }
 }

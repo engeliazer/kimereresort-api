@@ -85,6 +85,29 @@ class ProductPurchaseController extends BaseController
             ->where('process_name', 'PRODUCT PURCHASE')
             ->get();
 
+        if ($productPurchaseSummary) {
+            // Get purchase request total amount
+            $purchaseRequest = DB::table('purchase_requests')
+                ->where('id', '=', $productPurchaseSummary->purchase_request_id)
+                ->first();
+            
+            $totalPurchaseRequestAmount = $purchaseRequest ? (float)$purchaseRequest->total_amount : 0.0;
+            
+            // Get total purchase amount (sum of all product purchases for this purchase request, excluding REJECTED and CANCELLED)
+            $totalPurchaseAmount = (float)DB::table('product_purchases')
+                ->where('purchase_request_id', '=', $productPurchaseSummary->purchase_request_id)
+                ->whereNotIn('status', ['REJECTED', 'CANCELLED'])
+                ->sum('amount');
+            
+            // Calculate unspent amount (difference between request total and purchases total)
+            $unspentAmount = $totalPurchaseRequestAmount - $totalPurchaseAmount;
+            
+            // Add the additional fields to the summary object
+            $productPurchaseSummary->total_purchase_request_amount = $totalPurchaseRequestAmount;
+            $productPurchaseSummary->total_purchase_amount = $totalPurchaseAmount;
+            $productPurchaseSummary->unspent_amount = $unspentAmount;
+        }
+
         if ($productPurchaseDetails->count() > 0) {
             return $this->sendResponse(['details' => $productPurchaseDetails, 'summary' => $productPurchaseSummary, 'approvals' => $approvals, 'status' => 100], 200);
         } else {
@@ -108,56 +131,51 @@ class ProductPurchaseController extends BaseController
      */
     public function store(Request $request)
     {
-        //Create a new product purchase using product purchase model, then create a new product purchase detail using product purchase detail model. Use Database Transactions to ensure that both the product purchase and product purchase detail are created successfully. If any of the two fails, rollback the transaction.
+        // Create product purchase using stored procedure which handles all validations atomically
+        // Validations include:
+        // 1. Purchase request exists
+        // 2. Store exists
+        // 3. Total purchase amount doesn't exceed purchase request amount
+        // 4. Purchase amount matches sum of product details (with ±1 tolerance)
+        // 5. Data integrity verification after save
 
-        $productPurchaseModel = new ProductPurchase();
-        $referenceNo = ProductPurchase::createReferenceNo($request->purchase_request_id);
+        try {
+            // Convert products array to JSON for stored procedure
+            $productsJson = json_encode($request->products);
 
-        $productPurchaseData = [
-            'store_id' => $request->store_id,
-            'purchase_request_id' => $request->purchase_request_id,
-            'reference_no' => $referenceNo,
-            'amount' => $request->amount,
-            'description' => $request->description ? $request->description : $referenceNo,
-            'purchase_date' => $request->purchase_date,
-            'status' => 'INITIATED',
-            'created_by' => $request->created_by,
-            'updated_by' => $request->updated_by
-        ];
+            // Call stored procedure
+            DB::select('CALL sp_create_product_purchase(?, ?, ?, ?, ?, ?, ?, ?, @p_result_status, @p_result_message, @p_product_purchase_id)', [
+                $request->store_id,
+                $request->purchase_request_id,
+                $request->amount,
+                $request->description,
+                $request->purchase_date,
+                $request->created_by,
+                $request->updated_by ?? $request->created_by,
+                $productsJson
+            ]);
 
-        DB::beginTransaction();
+            // Get result from OUT parameters
+            $result = DB::select('SELECT @p_result_status as status, @p_result_message as message, @p_product_purchase_id as product_purchase_id')[0];
 
-        if ($productPurchaseModel->fill($productPurchaseData)->save()) {
-
-
-            $productsList = $request->products;
-
-
-            foreach ($productsList as $product) {
-                $productPurchaseDetailModel = new ProductPurchaseDetail();
-                $productPurchaseDetailData = [
-                    'product_purchase_id' => $productPurchaseModel->id,
-                    'product_id' => $product['product_id'] == 0 ? 536 : $product['product_id'],
-                    'quantity' => $product['quantity'],
-                    'price' => $product['price'],
-                    'amount' => $product['amount'],
-                    'created_by' => $request->created_by,
-                    'updated_by' => $request->updated_by
-                ];
-
-                if (!$productPurchaseDetailModel->fill($productPurchaseDetailData)->save()) {
-                    DB::rollBack();
-                    return $this->sendResponse('Product Purchase Detail failed', 100);
-                }
+            if ($result->status == 101) {
+                return $this->sendResponse([
+                    'status' => 101,
+                    'message' => $result->message,
+                    'id' => $result->product_purchase_id
+                ], 'Product Purchase created successfully', 200);
+            } else {
+                return $this->sendResponse([
+                    'status' => $result->status,
+                    'message' => $result->message
+                ], $result->message, $result->status);
             }
 
-            DB::commit();
-            return $this->sendResponse(['status' => 101, 'message' => 'Product Purchase created successfully', 'id' => $productPurchaseModel->id], 200);
-
-        } else {
-            DB::rollBack();
-            return $this->sendError('Product Purchase not created', 400);
-
+        } catch (\Exception $e) {
+            return $this->sendResponse([
+                'status' => 103,
+                'message' => 'Error creating product purchase: ' . $e->getMessage()
+            ], 'Product purchase creation failed', 103);
         }
 
     }
@@ -187,8 +205,6 @@ class ProductPurchaseController extends BaseController
     function update(Request $request, string $id)
     {
         //
-        //Update stock requisition status using StockRequisition model
-
         DB::beginTransaction();
         $productPurchase = ProductPurchase::find($id);
         $prevPurchase = ProductPurchase::find($id);
@@ -196,6 +212,61 @@ class ProductPurchaseController extends BaseController
         if (!$productPurchase) {
             DB::rollBack();
             return $this->sendResponse(['status' => 103, 'message' => 'Product purchase not found'], 'Product purchase not found', 100);
+        }
+
+        // Determine approval step metadata (level_id, is_final, next_level_id)
+        // The frontend sends: level_id and approval_process_id
+        $request->validate([
+            'level_id'            => 'required|integer|min:1',
+            'approval_process_id' => 'required|integer|exists:approval_processes,id',
+        ]);
+
+        $currentStep = DB::table('approval_steps')
+            ->where('process_id', $request->approval_process_id)
+            ->where('level_id', $request->level_id)
+            ->where('is_active', true)
+            ->first();
+
+        if (!$currentStep) {
+            DB::rollBack();
+            return $this->sendResponse(
+                [
+                    'status'  => 103,
+                    'message' => 'Approval step not found for given process and level',
+                ],
+                'Approval step not found for given process and level',
+                400
+            );
+        }
+
+        $isReturned     = strtoupper((string) $request->status) === 'RETURNED';
+        $isEditedAction = strtoupper((string) $request->status) === 'EDITED';
+
+        // Compute next_level_id:
+        // - when RETURNED, next step is the *previous* level
+        // - when EDITED (modification), stay at the same level
+        // - otherwise, move to the next level (or null if final)
+        $nextLevelId = null;
+        if ($isReturned) {
+            $previousStep = DB::table('approval_steps')
+                ->where('process_id', $request->approval_process_id)
+                ->where('is_active', true)
+                ->where('level_id', '<', $currentStep->level_id)
+                ->orderByDesc('level_id')
+                ->first();
+            $nextLevelId = $previousStep ? $previousStep->level_id : null;
+        } elseif ($isEditedAction) {
+            $nextLevelId = $currentStep->level_id;
+        } else {
+            if (!$currentStep->is_final) {
+                $nextStep = DB::table('approval_steps')
+                    ->where('process_id', $request->approval_process_id)
+                    ->where('is_active', true)
+                    ->where('level_id', '>', $currentStep->level_id)
+                    ->orderBy('level_id')
+                    ->first();
+                $nextLevelId = $nextStep ? $nextStep->level_id : null;
+            }
         }
 
         $updates = [
@@ -211,7 +282,11 @@ class ProductPurchaseController extends BaseController
             'previous_status' => $productPurchase->status,
             'status' => $request->status == 'APPROVED' ? 'COMPLETED' : $request->status,
             'created_by' => $request->updated_by,
-            'updated_by' => $request->updated_by
+            'updated_by' => $request->updated_by,
+            // Approval workflow tracking
+            'level_id'      => $currentStep->level_id,
+            'is_final'      => ($isReturned || $isEditedAction) ? false : (bool) $currentStep->is_final,
+            'next_level_id' => $nextLevelId,
         ];
 
         $stockSessionId = DB::table('stock_sessions')

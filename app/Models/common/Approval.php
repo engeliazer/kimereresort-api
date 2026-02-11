@@ -24,6 +24,10 @@ class Approval extends Model
         'status',
         'created_by',
         'updated_by',
+        // Approval workflow metadata
+        'level_id',
+        'is_final',
+        'next_level_id',
     ];
 
     public static function saveApproval($details, $type): bool|int

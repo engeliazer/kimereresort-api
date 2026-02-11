@@ -7,6 +7,7 @@ use App\Models\DataValidation;
 use App\Models\lease\LeaseServiceType;
 use Exception;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LeaseTypesController extends BaseController
 {
@@ -113,6 +114,65 @@ class LeaseTypesController extends BaseController
      */
     public function destroy(string $id)
     {
-        //
+        // Delete a lease service type and all related data safely
+        try {
+            DB::beginTransaction();
+
+            $leaseServiceType = LeaseServiceType::find($id);
+            if (!$leaseServiceType) {
+                DB::rollBack();
+                return $this->sendResponse(
+                    ['status' => 103, 'message' => 'Lease service type not found'],
+                    'Lease service type not found',
+                    100
+                );
+            }
+
+            // All lease_spaces under this service type
+            $spaceIds = DB::table('lease_spaces')
+                ->where('lease_service_type_id', $id)
+                ->pluck('id');
+
+            if ($spaceIds->isNotEmpty()) {
+                // Delete daily statuses for these spaces
+                DB::table('lease_space_daily_statuses')
+                    ->whereIn('lease_space_id', $spaceIds)
+                    ->delete();
+
+                // Delete leases for these spaces
+                DB::table('leases')
+                    ->whereIn('lease_space_id', $spaceIds)
+                    ->delete();
+
+                // Delete bookings for these spaces
+                DB::table('lease_bookings')
+                    ->whereIn('lease_space_id', $spaceIds)
+                    ->delete();
+
+                // Finally delete the spaces themselves
+                DB::table('lease_spaces')
+                    ->whereIn('id', $spaceIds)
+                    ->delete();
+            }
+
+            // Delete the service type
+            $leaseServiceType->delete();
+
+            DB::commit();
+
+            return $this->sendResponse(
+                ['status' => 100, 'message' => 'Lease service type and related records deleted successfully'],
+                'Lease service type and related records deleted successfully',
+                100
+            );
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return $this->sendResponse(
+                ['status' => 105, 'message' => $e->getMessage()],
+                'Lease service type delete failed',
+                400
+            );
+        }
     }
 }

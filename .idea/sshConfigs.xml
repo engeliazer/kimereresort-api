@@ -2,7 +2,7 @@
 <project version="4">
   <component name="SshConfigs">
     <configs>
-      <sshConfig authType="PASSWORD" host="www.mastermauzo.co.tz" id="a3b639d6-14e9-4a4c-9d4d-2def24dcfeb2" port="22" nameFormat="DESCRIPTIVE" username="goldendish" useOpenSSHConfig="true" />
+      <sshConfig authType="PASSWORD" host="138.68.27.65" id="a3b639d6-14e9-4a4c-9d4d-2def24dcfeb2" port="22" nameFormat="DESCRIPTIVE" username="kimereresort" useOpenSSHConfig="true" />
     </configs>
   </component>
 </project>

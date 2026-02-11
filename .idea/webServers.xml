@@ -2,10 +2,10 @@
 <project version="4">
   <component name="WebServers">
     <option name="servers">
-      <webServer id="75183f67-d2e9-462c-99ab-d5ea893522bd" name="bwami-hms-test">
-        <fileTransfer rootFolder="/home/goldendish/www/bwami-hms-api-test.mastermauzo.co.tz" accessType="SFTP" host="www.mastermauzo.co.tz" port="22" sshConfigId="a3b639d6-14e9-4a4c-9d4d-2def24dcfeb2" sshConfig="goldendish@www.mastermauzo.co.tz:22 password">
+      <webServer id="75183f67-d2e9-462c-99ab-d5ea893522bd" name="kimereresort-pro">
+        <fileTransfer rootFolder="/var/www/mastermauzo-api.kimereresort.co.tz" accessType="SFTP" host="138.68.27.65" port="22" sshConfigId="a3b639d6-14e9-4a4c-9d4d-2def24dcfeb2" sshConfig="kimereresort@138.68.27.65:22 password">
           <advancedOptions>
-            <advancedOptions dataProtectionLevel="Private" keepAliveTimeout="0" passiveMode="true" shareSSLContext="true" isUseRsync="true" />
+            <advancedOptions dataProtectionLevel="Private" keepAliveTimeout="0" passiveMode="true" shareSSLContext="true" />
           </advancedOptions>
         </fileTransfer>
       </webServer>

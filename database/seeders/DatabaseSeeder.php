@@ -21,7 +21,9 @@ class DatabaseSeeder extends Seeder
             UnitsOfMeasureSeeder::class,
             VendorSeeder::class,
             CustomerSeeder::class,
-            ServiceCentersSeeder::class
+            ServiceCentersSeeder::class,
+            ApprovalProcessesSeeder::class,
+            ApprovalStepsSeeder::class,
         ]);
     }
 }
