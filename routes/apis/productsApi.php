@@ -126,6 +126,8 @@ Route::prefix('products')->middleware('auth:sanctum')->group(function () {
     Route::put('stock-taking/update-physical-count', [StockTakingController::class, 'updatePhysicalCount']);
     Route::put('stock-taking/process-session', [StockTakingController::class, 'processStockTaking']);
     Route::get('pending-stock-taking', [StockTakingController::class, 'getPendingStockTaking']);
+    Route::get('stock-taking-history', [StockTakingController::class, 'getStockTakingHistory']);
+
 
     // Food BOM (Bill of Materials) Routes
     Route::resource('food-bom', FoodBomController::class);

@@ -24,7 +24,6 @@ class StockTakingController extends BaseController
         try {
             $sessions = DB::table('stock_taking_sessions as sts')
                 ->join('service_centers as sc', 'sts.store_id', '=', 'sc.id')
-                ->join('users as u', 'sts.created_by', '=', 'u.id')
                 ->select([
                     'sts.id',
                     'sts.store_id',
@@ -51,6 +50,72 @@ class StockTakingController extends BaseController
                 'status' => 500,
                 'message' => 'Failed to fetch stock taking sessions'
             ], 'Failed to fetch stock taking sessions', 500);
+        }
+    }
+
+    /**
+     * Get stock taking history (closed sessions) with variance totals.
+     *
+     * Returns:
+     * - id
+     * - store_id
+     * - store_name
+     * - reference_no
+     * - created_by_name
+     * - stock_taking_date
+     * - description
+     * - status
+     * - positive_variance_sum (sum of positive variance quantities)
+     * - negative_variance_sum (sum of negative variance quantities as positive numbers)
+     */
+    public function getStockTakingHistory(): JsonResponse
+    {
+        try {
+            $history = DB::table('stock_taking_sessions as sts')
+                ->join('service_centers as sc', 'sts.store_id', '=', 'sc.id')
+                ->join('users as u', 'sts.created_by', '=', 'u.id')
+                ->leftJoin('stock_taking_status as s', 's.stock_taking_session_id', '=', 'sts.id')
+                // Only include sessions with status 'Closed'
+                ->where('sts.status', '=', 'Closed')
+                ->groupBy(
+                    'sts.id',
+                    'sts.store_id',
+                    'sc.name',
+                    'sts.reference_no',
+                    'sts.stock_date',
+                    'sts.status',
+                    'sts.description',
+                    'u.first_name',
+                    'u.last_name'
+                )
+                ->select([
+                    'sts.id',
+                    'sts.store_id',
+                    'sc.name as store_name',
+                    'sts.reference_no',
+                    'sts.stock_date as stock_taking_date',
+                    'sts.description',
+                    'sts.status',
+                    DB::raw("CONCAT(u.first_name, ' ', u.last_name) as created_by_name"),
+                    DB::raw('COALESCE(SUM(CASE WHEN s.variance > 0 THEN s.variance ELSE 0 END), 0) as positive_variance_sum'),
+                    DB::raw('COALESCE(SUM(CASE WHEN s.variance < 0 THEN ABS(s.variance) ELSE 0 END), 0) as negative_variance_sum')
+                ])
+                ->orderBy('sts.stock_date', 'desc')
+                ->orderBy('sts.id', 'desc')
+                ->get();
+
+            return $this->sendResponse([
+                'status' => 100,
+                'message' => 'Stock taking history retrieved successfully',
+                'history' => $history
+            ], 'Stock taking history retrieved successfully', 100);
+
+        } catch (Exception $e) {
+            return $this->sendResponse([
+                'status' => 500,
+                'message' => 'Failed to fetch stock taking history',
+                'error' => $e->getMessage()
+            ], 'Failed to fetch stock taking history', 500);
         }
     }
 
@@ -324,6 +389,39 @@ class StockTakingController extends BaseController
     public function getStockTakingStatus($sessionId): JsonResponse
     {
         try {
+
+            // Update prices by calling the stored procedure sp_set_stock_taking_referred_price
+            if ($sessionId) {
+                $userId = auth()->id() ?? 1; // Get current user ID or default to 1
+                
+                try {
+                    // Call the stored procedure
+                    DB::statement('CALL sp_set_stock_taking_referred_price(?, ?, @msg)', [
+                        $sessionId,
+                        $userId
+                    ]);
+                    
+                    // Retrieve the OUT message (optional - for logging/debugging)
+                    $msgResult = DB::select('SELECT @msg as message');
+                    $message = $msgResult[0]->message ?? null;
+                    
+                    // Log if needed (optional)
+                    if ($message) {
+                        \Log::info('Stock taking prices updated', [
+                            'session_id' => $sessionId,
+                            'user_id' => $userId,
+                            'message' => $message
+                        ]);
+                    }
+                } catch (\Exception $e) {
+                    // Log error but don't fail the summary retrieval
+                    \Log::warning('Failed to update stock taking prices', [
+                        'session_id' => $sessionId,
+                        'error' => $e->getMessage()
+                    ]);
+                }
+            }
+
             // Check if session exists
             $session = DB::table('stock_taking_sessions')->where('id', $sessionId)->first();
             if (!$session) {
@@ -566,7 +664,7 @@ class StockTakingController extends BaseController
 
                 $approval = new Approval();
                 $approval->fill($approvalDetails);
- 
+
                 if (!$approval->save()) {
                     // Log warning but don't fail the main operation
                     \Log::warning('Failed to log approval for stock taking session', [
@@ -576,7 +674,17 @@ class StockTakingController extends BaseController
                     ]);
                 }
 
-                // If status is Approved, call the stock update procedure
+                // If status is Accepted, apply stock taking variance to stock statuses only
+                if ($newStatus === 'Accepted') {
+                    $stockSessionId = StockSession::getActiveStockSession($storeId);
+                    $procMessage = $this->applyStockTakingVarianceIntermediate(
+                        $sessionId,
+                        $stockSessionId,
+                        auth()->id()
+                    );
+                }
+
+                // If status is Approved, call the stock update procedure that also creates sales
                 if ($newStatus === 'Approved') {
                     // You may need to adjust how you get these values depending on your schema
                     $stockSessionId = StockSession::getActiveStockSession($storeId);
@@ -632,17 +740,46 @@ class StockTakingController extends BaseController
     }
 
     /**
+     * Call the stored procedure to apply stock taking variance to stock statuses only
+     * (without creating sales for negative variances).
+     *
+     * This uses the intermediate procedure:
+     *   sp_apply_stock_taking_variance_intermediate(
+     *       IN p_stock_taking_session_id BIGINT,
+     *       IN p_stock_session_id INT,
+     *       IN p_user_id BIGINT,
+     *       OUT p_message VARCHAR(255)
+     *   )
+     */
+    protected function applyStockTakingVarianceIntermediate($stockTakingSessionId, $stockSessionId, $userId)
+    {
+        $message = null;
+
+        // Call the stored procedure
+        \DB::statement('CALL sp_apply_stock_taking_variance_intermediate(?, ?, ?, @msg)', [
+            $stockTakingSessionId,
+            $stockSessionId,
+            $userId,
+        ]);
+
+        // Retrieve the OUT message
+        $msgResult = \DB::select('SELECT @msg as message');
+        $message = $msgResult[0]->message ?? null;
+
+        return $message;
+    }
+
+    /**
      * Get summary statistics for stock taking session(s)
      */
     protected function getStockTakingSummary($sessionId = null)
     {
+        
         $summaryQuery = DB::table('stock_taking_status as sts')
             ->join('stock_taking_sessions as sessions', 'sts.stock_taking_session_id', '=', 'sessions.id')
             ->join('products as p', 'sts.product_id', '=', 'p.id')
-            ->leftJoin('product_price_lists as ppl', function($join) {
-                $join->on('ppl.product_id', '=', 'p.id')
-                     ->on('ppl.service_center_id', '=', 'sessions.store_id');
-            });
+            ->leftJoin('service_centers as sc', 'sessions.store_id', '=', 'sc.id')
+            ->leftJoin('users as u', 'sessions.created_by', '=', 'u.id');
 
         // If sessionId is provided, filter for specific session
         if ($sessionId) {
@@ -655,13 +792,16 @@ class StockTakingController extends BaseController
             DB::raw('COUNT(CASE WHEN sts.variance > 0 THEN 1 END) as increased_products'),
             DB::raw('COUNT(CASE WHEN sts.variance < 0 THEN 1 END) as decreased_products'),
             DB::raw('COUNT(CASE WHEN sts.variance = 0 THEN 1 END) as matched_products'),
-            DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as increased_value'),
-            DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as decreased_value'),
+            DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance * COALESCE(sts.referred_price, 0) ELSE 0 END) as increased_value'),
+            DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) * COALESCE(sts.referred_price, 0) ELSE 0 END) as decreased_value'),
             DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance ELSE 0 END) as total_increased_quantity'),
             DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) ELSE 0 END) as total_decreased_quantity'),
-            DB::raw('SUM(sts.physical_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_physical_value'),
-            DB::raw('SUM(sts.system_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_system_value'),
-            DB::raw('SUM(sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0)) as net_variance_value')
+            DB::raw('SUM(sts.physical_count * COALESCE(sts.referred_price, 0)) as total_physical_value'),
+            DB::raw('SUM(sts.system_count * COALESCE(sts.referred_price, 0)) as total_system_value'),
+            DB::raw('SUM(sts.variance * COALESCE(sts.referred_price, 0)) as net_variance_value'),
+            DB::raw('MAX(sessions.created_at) as created_at'),
+            DB::raw('MAX(sc.name) as store_name'),
+            DB::raw('MAX(CONCAT(u.first_name, \' \', u.last_name)) as created_by_name')
         ])->first();
     }
 
@@ -814,11 +954,7 @@ class StockTakingController extends BaseController
             // Get summary statistics for all sessions based on role permissions
             $summaryQuery = DB::table('stock_taking_status as sts')
                 ->join('stock_taking_sessions as sessions', 'sts.stock_taking_session_id', '=', 'sessions.id')
-                ->join('products as p', 'sts.product_id', '=', 'p.id')
-                ->leftJoin('product_price_lists as ppl', function($join) {
-                    $join->on('ppl.product_id', '=', 'p.id')
-                         ->on('ppl.service_center_id', '=', 'sessions.store_id');
-                });
+                ->join('products as p', 'sts.product_id', '=', 'p.id');
 
             // Apply role-based restrictions to summary
             switch ($roleId) {
@@ -863,13 +999,13 @@ class StockTakingController extends BaseController
                 DB::raw('COUNT(CASE WHEN sts.variance > 0 THEN 1 END) as increased_products'),
                 DB::raw('COUNT(CASE WHEN sts.variance < 0 THEN 1 END) as decreased_products'),
                 DB::raw('COUNT(CASE WHEN sts.variance = 0 THEN 1 END) as matched_products'),
-                DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as increased_value'),
-                DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) * COALESCE(ppl.price, p.current_purchase_price, 0) ELSE 0 END) as decreased_value'),
+                DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance * COALESCE(sts.referred_price, 0) ELSE 0 END) as increased_value'),
+                DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) * COALESCE(sts.referred_price, 0) ELSE 0 END) as decreased_value'),
                 DB::raw('SUM(CASE WHEN sts.variance > 0 THEN sts.variance ELSE 0 END) as total_increased_quantity'),
                 DB::raw('SUM(CASE WHEN sts.variance < 0 THEN ABS(sts.variance) ELSE 0 END) as total_decreased_quantity'),
-                DB::raw('SUM(sts.physical_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_physical_value'),
-                DB::raw('SUM(sts.system_count * COALESCE(ppl.price, p.current_purchase_price, 0)) as total_system_value'),
-                DB::raw('SUM(sts.variance * COALESCE(ppl.price, p.current_purchase_price, 0)) as net_variance_value')
+                DB::raw('SUM(sts.physical_count * COALESCE(sts.referred_price, 0)) as total_physical_value'),
+                DB::raw('SUM(sts.system_count * COALESCE(sts.referred_price, 0)) as total_system_value'),
+                DB::raw('SUM(sts.variance * COALESCE(sts.referred_price, 0)) as net_variance_value')
             ])->first();
 
             return $this->sendResponse([
