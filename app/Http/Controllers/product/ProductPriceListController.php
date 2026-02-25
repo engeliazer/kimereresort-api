@@ -69,8 +69,11 @@ class ProductPriceListController extends BaseController
 //            ->select('products.id', 'products.name', 'products.category_id as categoryId')
 //            ->get();
 
+        // All products (any store in subscriber) that have no price for the given store id.
+        // store_id and store_name are always the given store (the store we're setting prices for).
+        $givenStore = DB::table('service_centers')->where('id', $storeId)->first(['id', 'name']);
         $products = DB::table('products')
-            ->join('product_classifications', 'product_classifications.id', '=', 'products.classification_id','left')
+            ->join('product_classifications', 'product_classifications.id', '=', 'products.classification_id', 'left')
             ->join('service_centers', function ($join) use ($subscriberId) {
                 $join->on('service_centers.id', '=', 'products.store_id')
                     ->where('service_centers.subscriber_id', '=', $subscriberId);
@@ -79,8 +82,11 @@ class ProductPriceListController extends BaseController
                 $join->on('product_price_lists.product_id', '=', 'products.id')
                     ->where('product_price_lists.service_center_id', '=', $storeId);
             })
-            ->whereNull('product_price_lists.id') // 👈 only where pricing is missing in that store
-            ->select('products.id', 'products.name', 'products.category_id as categoryId','service_centers.name as store_name','product_classifications.name as classification_name')
+            ->whereNull('product_price_lists.id')
+            ->selectRaw(
+                'products.id, products.name, products.category_id as categoryId, ? as store_id, ? as store_name, product_classifications.name as classification_name',
+                [(int) $storeId, $givenStore->name ?? '']
+            )
             ->get();
 
 
