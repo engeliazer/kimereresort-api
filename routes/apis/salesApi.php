@@ -29,6 +29,7 @@ Route::prefix('sales')->middleware('auth:sanctum')->group(function () {
     Route::post('approve-sale-cancellation', [SalesController::class, 'approveSaleCancellation']);
 
 //    post additional bill
+    Route::post('add-order-item', [OrdersController::class, 'addOrderItem']);
     Route::post('additional-bill', [OrdersController::class, 'postAdditionalBill']);
     Route::post('additional-table-bill', [OrdersController::class, 'postAdditionalTableBill']);
     Route::post('complete-table-bill-item', [OrdersController::class, 'postCompleteTableBillItem']);

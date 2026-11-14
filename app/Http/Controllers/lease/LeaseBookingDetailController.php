@@ -132,7 +132,7 @@ class LeaseBookingDetailController extends BaseController
     {
         // Get all active check ins for as of now
 
-        try {
+        // try {
             // Get PDO instance
             $pdo = DB::connection()->getPdo();
 
@@ -146,10 +146,10 @@ class LeaseBookingDetailController extends BaseController
             $message = $result['message'] ?? 'No message returned';
 
             // Return or process the message as needed
-        } catch (\Exception $e) {
+        // } catch (\Exception $e) {
 
-            // return $this->sendResponse(['errorSSSS' => $e->getMessage()], 'Procedure execution failed.', 500);
-        }
+        //     // return $this->sendResponse(['errorSSSS' => $e->getMessage()], 'Procedure execution failed.', 500);
+        // }
 
 
         $store = DB::table('service_centers')->where('id', '=', $storeId)->first();
@@ -447,6 +447,199 @@ class LeaseBookingDetailController extends BaseController
         //
     }
 
+    // public function getBookingDetails($leaseBookingId): JsonResponse
+    // {
+    //     try {
+    //         // Get the booking to find the store_id
+    //         $booking = DB::table('lease_bookings')
+    //             ->where('id', $leaseBookingId)
+    //             ->first();
+            
+    //         if (!$booking) {
+    //             return $this->sendResponse([
+    //                 'status' => 404,
+    //                 'message' => 'Lease booking not found'
+    //             ], 'Lease booking not found', 404);
+    //         }
+            
+    //         // Get current active stock session date for the booking's store
+    //         $currentStockSession = DB::table('stock_sessions')
+    //             ->where('store_id', $booking->store_id)
+    //             ->where('status', 'UNVERIFIED')
+    //             ->first();
+            
+    //         $currentStockDate = $currentStockSession ? $currentStockSession->stock_date : now()->toDateString();
+
+    //         // Get booking details with joined data
+    //         $bookingDetails = DB::table('room_booking_details as rbd')
+    //             ->join('lease_bookings as lb', 'rbd.lease_booking_id', '=', 'lb.id')
+    //             ->join('lease_spaces as ls', 'rbd.lease_space_id', '=', 'ls.id')
+    //             ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
+    //             ->join('customers as c', 'lb.customer_id', '=', 'c.id')
+    //             ->join('companies as cn', 'c.company_id', '=', 'cn.id','left')
+    //             ->join('service_centers as sc', 'lb.store_id', '=', 'sc.id')
+    //             ->select([
+    //                 // Room booking details
+    //                 'rbd.id',
+    //                 'rbd.lease_booking_id',
+    //                 'rbd.lease_space_id',
+    //                 'rbd.booking_date',
+    //                 'rbd.night_number',
+    //                 'rbd.status',
+    //                 'rbd.rate',
+    //                 DB::raw('lb.reference as notes'),
+    //                 'rbd.created_at',
+    //                 'rbd.updated_at',
+                    
+    //                 // Lease booking info
+    //                 'lb.reference',
+    //                 'lb.start_date',
+    //                 'lb.end_date',
+    //                 'lb.quantity',
+    //                 'lb.total_price',
+    //                 'lb.notes as booking_notes',
+    //                 'lb.status as booking_status',
+                    
+    //                 // Lease space info
+    //                 'ls.name as space_name',
+    //                 'ls.description as space_description',
+    //                 'ls.rate as space_rate',
+                    
+    //                 // Lease service type info
+    //                 'lst.name as service_type_name',
+    //                 'lst.billing_type',
+    //                 'lst.category',
+                    
+    //                 // Customer info
+    //                 'c.name as customer_name',
+    //                 'c.phone as customer_phone',
+    //                 'c.email as customer_email',
+    //                 'cn.name as company',
+
+    //                 // Store info
+    //                 'sc.name as store_name'
+    //             ])
+    //             ->where('rbd.lease_booking_id', $leaseBookingId)
+    //             ->orderBy('rbd.booking_date', 'asc')
+    //             ->orderBy('rbd.night_number', 'asc')
+    //             ->get();
+
+    //         if ($bookingDetails->isEmpty()) {
+    //             return $this->sendResponse([
+    //                 'status' => 104,
+    //                 'message' => 'No booking details found for this lease booking ID',
+    //                 'booking_details' => []
+    //             ], 'No booking details found', 104);
+    //         }
+
+    //         // Add editable flag to each booking detail
+    //         $bookingDetails = $bookingDetails->map(function ($detail) use ($currentStockDate) {
+    //             $detail->editable = false;
+                
+    //             // Convert dates to Carbon instances for proper comparison
+    //             $bookingDate = \Carbon\Carbon::parse($detail->booking_date)->startOfDay();
+    //             $stockDate = \Carbon\Carbon::parse($currentStockDate)->startOfDay();
+                
+    //             // Check if status is 'booked' or 'checked-in' and booking date >= current stock date
+    //             if (in_array($detail->status, ['booked', 'checked-in']) && 
+    //                 $bookingDate->gte($stockDate)) {
+    //                 $detail->editable = true;
+    //             }
+                
+    //             // Add current stock date for reference
+    //             $detail->current_stock_date = $currentStockDate;
+                
+    //             return $detail;
+    //         });
+
+    //         // Get deposits for this booking
+    //         $deposits = DB::table('room_booking_deposits as rbd')
+    //             ->join('stock_sessions as ss', 'rbd.stock_session_id', '=', 'ss.id')
+    //             ->join('payment_modes as pm', 'rbd.payment_mode_id', '=', 'pm.id')
+    //             ->join('users as creator', 'rbd.created_by', '=', 'creator.id')
+    //             ->leftJoin('users as updater', 'rbd.updated_by', '=', 'updater.id')
+    //             ->select([
+    //                 'rbd.id',
+    //                 'rbd.lease_booking_id',
+    //                 'rbd.stock_session_id',
+    //                 'rbd.payment_mode_id',
+    //                 'rbd.amount',
+    //                 'rbd.description',
+    //                 'rbd.status',
+    //                 'rbd.created_at',
+    //                 'rbd.updated_at',
+    //                 'creator.first_name as created_by_name',
+    //                 'creator.last_name as created_by_last_name',
+    //                 'updater.first_name as updated_by_name',
+    //                 'updater.last_name as updated_by_last_name',
+    //                 'ss.stock_date as session_date',
+    //                 'pm.name as payment_mode_name'
+    //             ])
+    //             ->where('rbd.lease_booking_id', $leaseBookingId)
+    //             ->orderBy('rbd.created_at', 'desc')
+    //             ->get();
+
+    //         // Calculate deposit totals
+    //         $totalDeposits = $deposits->sum('amount');
+    //         $pendingDeposits = $deposits->where('status', 'pending')->sum('amount');
+    //         $allocatedDeposits = $deposits->where('status', 'allocated')->sum('amount');
+    //         $refundedDeposits = $deposits->where('status', 'refunded')->sum('amount');
+
+    //         // Get summary information
+    //         $summary = [
+    //             'total_nights' => $bookingDetails->count(),
+    //             'total_amount' => $bookingDetails->sum('rate'),
+    //             'checked_in_nights' => $bookingDetails->where('status', 'checked-in')->count(),
+    //             'booked_nights' => $bookingDetails->where('status', 'booked')->count(),
+    //             'editable_nights' => $bookingDetails->where('editable', true)->count(),
+    //             'non_editable_nights' => $bookingDetails->where('editable', false)->count(),
+    //             'current_stock_date' => $currentStockDate,
+    //             'booking_period' => [
+    //                 'start_date' => $bookingDetails->first()->start_date,
+    //                 'end_date' => $bookingDetails->first()->end_date,
+    //                 'nights' => $bookingDetails->count()
+    //             ],
+    //             'customer_info' => [
+    //                 'name' => $bookingDetails->first()->customer_name,
+    //                 'phone' => $bookingDetails->first()->customer_phone,
+    //                 'email' => $bookingDetails->first()->customer_email,
+    //                 'company_name' => $bookingDetails->first()->company,
+    //             ],
+    //             'space_info' => [
+    //                 'name' => $bookingDetails->first()->space_name,
+    //                 'service_type' => $bookingDetails->first()->service_type_name,
+    //                 'billing_type' => $bookingDetails->first()->billing_type,
+    //                 'category' => $bookingDetails->first()->category,
+    //                 'lease_space_id' => $bookingDetails->first()->lease_space_id,
+    //                 'spaceId' => $bookingDetails->first()->lease_space_id,
+    //             ],
+    //             'deposits_summary' => [
+    //                 'total_deposits' => $totalDeposits,
+    //                 'pending_deposits' => $pendingDeposits,
+    //                 'allocated_deposits' => $allocatedDeposits,
+    //                 'refunded_deposits' => $refundedDeposits,
+    //                 'total_deposits_count' => $deposits->count(),
+    //                 'remaining_balance' => $bookingDetails->sum('rate') - $allocatedDeposits
+    //             ]
+    //         ];
+
+    //         return $this->sendResponse([
+    //             'status' => 100,
+    //             'message' => 'Booking details retrieved successfully',
+    //             'booking_details' => $bookingDetails,
+    //             'deposits' => $deposits,
+    //             'summary' => $summary
+    //         ], 'Booking details retrieved successfully', 100);
+
+    //     } catch (\Exception $e) {
+    //         return $this->sendResponse([
+    //             'status' => 500,
+    //             'message' => 'Error retrieving booking details',
+    //             'error' => $e->getMessage()
+    //         ], 'Error retrieving booking details', 500);
+    //     }
+    // }
+
     public function getBookingDetails($leaseBookingId): JsonResponse
     {
         try {
@@ -454,20 +647,20 @@ class LeaseBookingDetailController extends BaseController
             $booking = DB::table('lease_bookings')
                 ->where('id', $leaseBookingId)
                 ->first();
-            
-            if (!$booking) {
+
+            if (! $booking) {
                 return $this->sendResponse([
                     'status' => 404,
-                    'message' => 'Lease booking not found'
+                    'message' => 'Lease booking not found',
                 ], 'Lease booking not found', 404);
             }
-            
+
             // Get current active stock session date for the booking's store
             $currentStockSession = DB::table('stock_sessions')
                 ->where('store_id', $booking->store_id)
                 ->where('status', 'UNVERIFIED')
                 ->first();
-            
+
             $currentStockDate = $currentStockSession ? $currentStockSession->stock_date : now()->toDateString();
 
             // Get booking details with joined data
@@ -476,7 +669,7 @@ class LeaseBookingDetailController extends BaseController
                 ->join('lease_spaces as ls', 'rbd.lease_space_id', '=', 'ls.id')
                 ->join('lease_service_types as lst', 'ls.lease_service_type_id', '=', 'lst.id')
                 ->join('customers as c', 'lb.customer_id', '=', 'c.id')
-                ->join('companies as cn', 'c.company_id', '=', 'cn.id','left')
+                ->join('companies as cn', 'c.company_id', '=', 'cn.id', 'left')
                 ->join('service_centers as sc', 'lb.store_id', '=', 'sc.id')
                 ->select([
                     // Room booking details
@@ -490,7 +683,7 @@ class LeaseBookingDetailController extends BaseController
                     DB::raw('lb.reference as notes'),
                     'rbd.created_at',
                     'rbd.updated_at',
-                    
+
                     // Lease booking info
                     'lb.reference',
                     'lb.start_date',
@@ -499,17 +692,17 @@ class LeaseBookingDetailController extends BaseController
                     'lb.total_price',
                     'lb.notes as booking_notes',
                     'lb.status as booking_status',
-                    
+
                     // Lease space info
                     'ls.name as space_name',
                     'ls.description as space_description',
                     'ls.rate as space_rate',
-                    
+
                     // Lease service type info
                     'lst.name as service_type_name',
                     'lst.billing_type',
                     'lst.category',
-                    
+
                     // Customer info
                     'c.name as customer_name',
                     'c.phone as customer_phone',
@@ -517,7 +710,7 @@ class LeaseBookingDetailController extends BaseController
                     'cn.name as company',
 
                     // Store info
-                    'sc.name as store_name'
+                    'sc.name as store_name',
                 ])
                 ->where('rbd.lease_booking_id', $leaseBookingId)
                 ->orderBy('rbd.booking_date', 'asc')
@@ -528,27 +721,27 @@ class LeaseBookingDetailController extends BaseController
                 return $this->sendResponse([
                     'status' => 104,
                     'message' => 'No booking details found for this lease booking ID',
-                    'booking_details' => []
+                    'booking_details' => [],
                 ], 'No booking details found', 104);
             }
 
             // Add editable flag to each booking detail
             $bookingDetails = $bookingDetails->map(function ($detail) use ($currentStockDate) {
                 $detail->editable = false;
-                
+
                 // Convert dates to Carbon instances for proper comparison
                 $bookingDate = \Carbon\Carbon::parse($detail->booking_date)->startOfDay();
                 $stockDate = \Carbon\Carbon::parse($currentStockDate)->startOfDay();
-                
+
                 // Check if status is 'booked' or 'checked-in' and booking date >= current stock date
-                if (in_array($detail->status, ['booked', 'checked-in']) && 
+                if (in_array($detail->status, ['booked', 'checked-in']) &&
                     $bookingDate->gte($stockDate)) {
                     $detail->editable = true;
                 }
-                
+
                 // Add current stock date for reference
                 $detail->current_stock_date = $currentStockDate;
-                
+
                 return $detail;
             });
 
@@ -573,10 +766,17 @@ class LeaseBookingDetailController extends BaseController
                     'updater.first_name as updated_by_name',
                     'updater.last_name as updated_by_last_name',
                     'ss.stock_date as session_date',
-                    'pm.name as payment_mode_name'
+                    'pm.name as payment_mode_name',
                 ])
                 ->where('rbd.lease_booking_id', $leaseBookingId)
                 ->orderBy('rbd.created_at', 'desc')
+                ->get();
+
+            // Other bills (sale line items on this lease, excluding product_id 3 — e.g. room night product)
+            $otherBills = DB::table('vw_sale_item_details')
+                ->where('lease_id', '=', $leaseBookingId)
+                ->whereNot('product_id', '=', 3)
+                ->orderBy('id', 'desc')
                 ->get();
 
             // Calculate deposit totals
@@ -584,6 +784,14 @@ class LeaseBookingDetailController extends BaseController
             $pendingDeposits = $deposits->where('status', 'pending')->sum('amount');
             $allocatedDeposits = $deposits->where('status', 'allocated')->sum('amount');
             $refundedDeposits = $deposits->where('status', 'refunded')->sum('amount');
+
+            $otherBillsTotal = (float) $otherBills->sum('subtotal');
+            $otherBillsPaymentTotals = $otherBills->groupBy('payment_status')->map(function ($items) {
+                return [
+                    'line_count' => $items->count(),
+                    'subtotal' => (float) $items->sum('subtotal'),
+                ];
+            })->all();
 
             // Get summary information
             $summary = [
@@ -597,7 +805,7 @@ class LeaseBookingDetailController extends BaseController
                 'booking_period' => [
                     'start_date' => $bookingDetails->first()->start_date,
                     'end_date' => $bookingDetails->first()->end_date,
-                    'nights' => $bookingDetails->count()
+                    'nights' => $bookingDetails->count(),
                 ],
                 'customer_info' => [
                     'name' => $bookingDetails->first()->customer_name,
@@ -619,8 +827,14 @@ class LeaseBookingDetailController extends BaseController
                     'allocated_deposits' => $allocatedDeposits,
                     'refunded_deposits' => $refundedDeposits,
                     'total_deposits_count' => $deposits->count(),
-                    'remaining_balance' => $bookingDetails->sum('rate') - $allocatedDeposits
-                ]
+                    'remaining_balance' => $bookingDetails->sum('rate') - $allocatedDeposits,
+                ],
+                'other_bills_summary' => [
+                    'total_amount' => $otherBillsTotal,
+                    'line_items_count' => $otherBills->count(),
+                    'distinct_orders' => $otherBills->pluck('order_id')->filter()->unique()->count(),
+                    'by_payment_status' => $otherBillsPaymentTotals,
+                ],
             ];
 
             return $this->sendResponse([
@@ -628,18 +842,18 @@ class LeaseBookingDetailController extends BaseController
                 'message' => 'Booking details retrieved successfully',
                 'booking_details' => $bookingDetails,
                 'deposits' => $deposits,
-                'summary' => $summary
+                'other_bills' => $otherBills,
+                'summary' => $summary,
             ], 'Booking details retrieved successfully', 100);
 
         } catch (\Exception $e) {
             return $this->sendResponse([
                 'status' => 500,
                 'message' => 'Error retrieving booking details',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 'Error retrieving booking details', 500);
         }
     }
-
     public function dailyBookingCheckin(Request $request): JsonResponse
     {
         try {
@@ -822,7 +1036,7 @@ class LeaseBookingDetailController extends BaseController
             // Validate request
             $request->validate([
                 'lease_space_id' => 'required|integer|exists:lease_spaces,id',
-                'from_date' => 'required|date|after_or_equal:today',
+//                'from_date' => 'required|date|after_or_equal:today',
                 'to_date' => 'required|date|after:from_date',
                 'exclude_booking_id' => 'nullable|integer|exists:lease_bookings,id'
             ]);

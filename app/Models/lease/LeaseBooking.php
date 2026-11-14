@@ -70,7 +70,7 @@ class LeaseBooking extends Model
 
         $next = $current + 1;
 
-        return 'BWM-'.$leaseSpaceId.'-'.$next;
+        return 'KMR-'.$leaseSpaceId.'-'.$next;
     }
 
 

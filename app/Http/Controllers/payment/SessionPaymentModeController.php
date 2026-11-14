@@ -118,15 +118,15 @@ class SessionPaymentModeController extends BaseController
             ->first()->id;
 
 //        Check if there is already a payment mode with the same mode_id and reference_no
-        $exists = DB::table('session_payment_modes')
-            ->where('mode_id', '=', $request->mode_id)
-            ->where('reference_no', '=', $request->reference_no)
-            ->exists();
+//        $exists = DB::table('session_payment_modes')
+//            ->where('mode_id', '=', $request->mode_id)
+//            ->where('reference_no', '=', $request->reference_no)
+//            ->exists();
 
-        if ($exists) {
-            $result = ['status' => 103, 'message' => 'Payment mode already exists', 'data' => $model];
-            return $this->sendResponse($result, 'Payment mode already exists', 100);
-        }
+//        if ($exists) {
+//            $result = ['status' => 103, 'message' => 'Payment mode already exists', 'data' => $model];
+//            return $this->sendResponse($result, 'Payment mode already exists', 100);
+//        } 
 
 
         $details = [

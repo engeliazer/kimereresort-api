@@ -32,7 +32,7 @@ class StockRequisitionController extends BaseController
         if ($myRole == 7) {
             $stockRequisitions = DB::table('vw_stock_requisitions')
 //                ->where('to_store_id', '=', 2)
-                ->whereIn('status', ['REVIEWED'])
+                ->whereIn('status', ['REVIEWED','INITIATED'])
                 ->orderBy('id', 'desc')
                 ->get();
         } else if ($myRole == 14) {

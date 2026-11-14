@@ -33,6 +33,12 @@ class OrdersController extends BaseController
     {
         try {
             // Call the stored procedure
+            $result = DB::select('CALL run_sp_complete_order_for_missing_sales()');
+        } catch (\Exception $ex) {
+
+        }
+        try {
+            // Call the stored procedure
             $result = DB::select('CALL sp_stock_verification(?, @finalValue)', [
                 $store_id
             ]);
@@ -67,6 +73,7 @@ class OrdersController extends BaseController
                 'orders.total_amount',
                 'orders.customer_id',
                 'orders.status',
+                'orders.details as description',
                 'orders.created_at',
                 DB::raw('Date(orders.order_date) as order_date'),
                 'customers.name as customer_name',
@@ -96,6 +103,52 @@ class OrdersController extends BaseController
     }
 
     /**
+     * Add an additional order item using stored procedure sp_add_order_item.
+     */
+    public function addOrderItem(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order_id' => 'required|integer|exists:orders,id',
+            'product_id' => 'required|integer|exists:products,id',
+            'description' => 'nullable|string',
+            'quantity' => 'required|integer|min:1',
+            'unit_price' => 'required|numeric|min:0',
+            'discount_rate' => 'nullable|numeric|min:0',
+            'created_by' => 'required|integer|exists:users,id',
+        ]);
+        try {
+            DB::select('CALL sp_add_order_item(?, ?, ?, ?, ?, ?, ?, @p_message)', [
+                $validated['order_id'],
+                $validated['product_id'],
+                $validated['description'] ?? null,
+                $validated['quantity'],
+                $validated['unit_price'],
+                $validated['discount_rate'] ?? 0,
+                $validated['created_by'],
+            ]);
+
+            $out = DB::select('SELECT @p_message as message');
+            $message = $out[0]->message ?? 'Order item processed successfully';
+
+            $result = [
+                'status' => 100,
+                'message' => $message,
+                'order_id' => $validated['order_id'],
+                'product_id' => $validated['product_id'],
+            ];
+
+            return $this->sendResponse($result, $message, 200);
+        } catch (\Exception $ex) {
+            $result = [
+                'status' => 500,
+                'message' => 'Error adding order item: '.$ex->getMessage(),
+            ];
+
+            return $this->sendResponse($result, 'Error adding order item', 500);
+        }
+    }
+
+    /**
      * Store a newly created resource in storage.
      *
      * @param Request $request
@@ -117,7 +170,7 @@ class OrdersController extends BaseController
             $orderDetailsJson = json_encode($orderDetails);
 
             // Call sp_create_order stored procedure
-            DB::select('CALL sp_create_order(?, ?, ?, ?, ?, ?, ?, ?, ?, @p_result_status, @p_result_message, @p_order_id)', [
+            DB::select('CALL sp_create_order(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @p_result_status, @p_result_message, @p_order_id)', [
                 $orderSummary['customer_id'],
                 $orderSummary['store_id'],
                 $orderSummary['order_date'],
@@ -125,6 +178,7 @@ class OrdersController extends BaseController
                 $orderSummary['created_by'],
                 $orderSummary['status'],
                 $orderSummary['tableName'] ?? null,
+                $orderSummary['description'] ?? null,
                 $orderSummary['tableDescription'] ?? null,
                 $orderDetailsJson
             ]);

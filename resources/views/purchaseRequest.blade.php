@@ -17,42 +17,65 @@
             font-size: 11px;
             line-height: 1.6;
             color: #333;
-            background: #ffffff;
+            background: #ffffff; 
             padding: 15px;
         }
 
-        .header-section {
-            text-align: center;
-            margin-bottom: 25px;
-            padding-bottom: 15px;
-            border-bottom: 3px solid #365e7d;
+        .accent { color: #365e7d; }
+        .header-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; text-align: left; border: none !important; }
+        .header-table tr,
+        .header-table td {
+            border: none !important;
+            border-radius: 0 !important;
+            vertical-align: top;
         }
-
-        .logo {
-            width: 100px;
-            height: 100px;
-            margin: 0 auto 10px;
-            display: block;
+        .header-table td { padding: 0; }
+        .header-table td:first-child { padding-right: 12px; }
+        .header-table .logo {
+            width: 150px;
+            height: 150px;
             border-radius: 50%;
-            object-fit: cover;
-            border: 3px solid #365e7d;
-            box-shadow: 0 2px 8px rgba(54, 94, 125, 0.2);
+            object-fit: contain;
         }
-
-        .company-name {
-            font-size: 24px;
-            font-weight: 700;
-            color: #2c3e50;
-            margin: 8px 0 5px;
+        .hotel-name {
+            font-size: 18pt;
+            font-weight: bold;
             letter-spacing: 0.5px;
         }
-
-        .store-name {
-            font-size: 14px;
+        .contact-block {
+            font-size: 8.5pt;
+            line-height: 1.35;
+            margin-top: 4px;
+        }
+        .store-line {
+            font-size: 9pt;
             color: #365e7d;
             font-weight: 500;
-            margin-bottom: 5px;
+            margin-top: 2px;
         }
+        @if(!empty($pdf_mode))
+        @php
+            $wmCss = null;
+            if (! empty($logo_data_uri) && ! str_starts_with($logo_data_uri, 'data:image/webp')) {
+                $wmCss = $logo_data_uri;
+            } elseif (! empty($logo_absolute_path) && is_string($logo_absolute_path) && is_readable($logo_absolute_path)) {
+                $r = realpath($logo_absolute_path);
+                $wmCss = $r !== false ? str_replace('\\', '/', $r) : null;
+            } elseif (! empty($logo_path) && is_string($logo_path) && is_readable($logo_path)) {
+                $r = realpath($logo_path);
+                $wmCss = $r !== false ? str_replace('\\', '/', $r) : null;
+            }
+        @endphp
+        @if(!empty($wmCss))
+        body {
+            background-image: url({!! str_starts_with($wmCss, 'data:') ? $wmCss : json_encode($wmCss) !!});
+            background-repeat: no-repeat;
+            background-position: center center;
+            background-image-opacity: 0.22;
+            background-image-resize: 3;
+        }
+        @endif
+        @endif
 
         .report-title {
             font-size: 18px;
@@ -221,15 +244,37 @@
 </head>
 <body>
 
-    <div class="header-section">
-        @if(!empty($logo_data_uri))
-            <img class="logo" src="{{ $logo_data_uri }}" alt="Company Logo">
-        @elseif(!empty($logo_path) && file_exists($logo_path))
-            <img class="logo" src="{{ $logo_path }}" alt="Company Logo">
-        @endif
-        <div class="company-name">{{ $subscriber_name }}</div>
-        <div class="store-name">{{ $store_name }}</div>
-    </div>
+<table class="header-table">
+    <tr>
+        <td style="width: 172px;">
+            @if(!empty($pdf_mode) && !empty($logo_data_uri))
+                <img class="logo" src="{{ $logo_data_uri }}" width="150px" height="150px" style="width:156px;height:108px;" alt="Logo">
+            @elseif(!empty($pdf_mode) && !empty($logo_absolute_path))
+                <img class="logo" src="{{ $logo_absolute_path }}" width="150px" height="150px" style="width:156px;height:108px;" alt="Logo">
+            @elseif(!empty($pdf_mode) && !empty($logo_path) && is_string($logo_path) && file_exists($logo_path) && is_readable($logo_path))
+                <img class="logo" src="{{ $logo_path }}" width="150px" height="150px" style="width:156px;height:108px;" alt="Logo">
+            @elseif(empty($pdf_mode) && !empty($logo_url))
+                <img class="logo" src="{{ $logo_url }}" width="110" height="110" style="width:110px;height:110px;" alt="Logo">
+            @else
+                <img class="logo" src="{{ asset('storage/images/kimere.png') }}" width="150px" height="150px" style="width:110px;height:110px;" alt="Logo">
+            @endif
+        </td>
+        <td>
+            <div class="hotel-name accent">{{ $subscriber_name }}</div>
+            @if(!empty($store_name))
+                <div class="store-line accent">{{ $store_name }}</div>
+            @endif
+            <div class="contact-block accent">
+                MINGOI - BAGAMOYO, TANZANIA<br>
+                Mob: +225 678 128 896<br>
+                Email: kimereresort2@gmail.com &nbsp;|&nbsp; Website: www.kimereresort.co.tz<br>
+                TIN Number: <b>{{ \App\Support\TaxDisplayFormat::tin($subscriber_tin ?? null) }}</b> VRN Number: <b>{{ \App\Support\TaxDisplayFormat::vrn($subscriber_vrn ?? null) }}</b>
+            </div>
+        </td>
+    </tr>
+</table>
+
+<hr style="color: #efefef"/>
 
     <div class="report-title">{{ $reportTitle }}</div>
 

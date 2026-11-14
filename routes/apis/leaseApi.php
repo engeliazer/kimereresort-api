@@ -9,6 +9,7 @@ use App\Http\Controllers\lease\LeaseStatusChangeController;
 use App\Http\Controllers\lease\LeaseTypesController;
 use App\Http\Controllers\lease\LeasingController;
 use App\Http\Controllers\lease\RoomBookingDepositController;
+use App\Http\Controllers\lease\RoomOccupancyController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('lease')->middleware('auth:sanctum')->group(function () {
@@ -55,6 +56,14 @@ Route::prefix('lease')->middleware('auth:sanctum')->group(function () {
     Route::put('booking-deposits/status', [RoomBookingDepositController::class, 'updateStatus']);
     Route::delete('booking-deposits/{id}', [RoomBookingDepositController::class, 'destroy']);
     Route::get('deposits-by-date', [RoomBookingDepositController::class, 'getDepositsByStockDate']);
+
+    // Room Occupancy (booking_id + lease_space_id + occupancy_date)
+    Route::get('room-occupancy', [RoomOccupancyController::class, 'index']);
+    Route::post('room-occupancy/sync', [RoomOccupancyController::class, 'sync']);
+    Route::post('room-occupancy', [RoomOccupancyController::class, 'storeOrUpdate']);
+    Route::get('room-occupancy/by-booking-space/{bookingId}/{leaseSpaceId}', [RoomOccupancyController::class, 'byBookingAndSpace']);
+    Route::get('room-occupancy/details/{id}', [RoomOccupancyController::class, 'show']);
+    Route::delete('room-occupancy/{id}', [RoomOccupancyController::class, 'destroy']);
 
     Route::resource('contractual-accommodation', ContractualAccommodationController::class);
     Route::get('store-contractual-accommodation/{storeId}', [ContractualAccommodationController::class, 'storeIndex']);

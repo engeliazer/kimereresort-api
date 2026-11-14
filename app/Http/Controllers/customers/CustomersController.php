@@ -137,17 +137,20 @@ class CustomersController extends BaseController
 
                         $center->fill($centers)->save();
                     } catch (Exception $ex) {
-                        return $this->sendResponse($ex->getMessage(), $ex->getMessage(), 400);
+                        $result = ['message' => $ex->getMessage(), 'status' => 105];
+                        return $this->sendResponse( $result,'Failed to create customer service center.', 500);
 
-                    }
+                    } 
 
-                    $result = ['customers' => $customer, 'message' => 'Customer created successfully', 'statusCode' => 101];
+                    $result = ['customers' => $customer, 'message' => 'Customer created successfully', 'status' => 101];
                     return $this->sendResponse($result, 'Customer created successfully', 101);
                 } else {
                     return $this->sendResponse($customer, 'Customer creation failed', 400);
                 }
             } catch (Exception $e) {
-                return $this->sendResponse($e->getMessage(), $e->getMessage(), 400);
+                $result = ['message' => $e->getMessage(), 'status' => 105];
+
+                return $this->sendResponse($result,'Failed to create customer service center.', 500);
             }
         }
     }
