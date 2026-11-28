@@ -10,6 +10,10 @@ use Throwable;
 
 class BookingStaySms
 {
+    public const HOTEL_NAME = 'Kimere Resort Hotel';
+
+    public const CONTACT_PHONE = '0678128896';
+
     public static function firstCheckInBookings(array $detailIds): array
     {
         $detailIds = array_values(array_filter($detailIds, fn ($id) => is_numeric($id)));
@@ -141,14 +145,11 @@ class BookingStaySms
         $stay = DB::table('lease_bookings as lb')
             ->join('customers as c', 'lb.customer_id', '=', 'c.id')
             ->join('lease_spaces as ls', 'lb.lease_space_id', '=', 'ls.id')
-            ->join('service_centers as sc', 'lb.store_id', '=', 'sc.id')
             ->where('lb.id', $leaseBookingId)
             ->select([
                 'c.name as customer_name',
                 'c.phone as customer_phone',
                 'ls.name as space_name',
-                'sc.name as store_name',
-                'sc.phone as store_phone',
             ])
             ->first();
 
@@ -159,12 +160,11 @@ class BookingStaySms
         }
 
         $guest = trim((string) $stay->customer_name) !== '' ? trim((string) $stay->customer_name) : 'Guest';
-        $hotel = trim((string) $stay->store_name) !== '' ? trim((string) $stay->store_name) : 'the hotel';
+        $hotel = self::HOTEL_NAME;
         $room = self::roomLabel($stay->space_name);
-        $storePhone = self::displayStorePhone($stay->store_phone);
         $message = $smsType === 'checkout'
-            ? self::checkoutMessage($guest, $hotel, $room, $storePhone)
-            : self::welcomeMessage($guest, $hotel, $room, $storePhone);
+            ? self::checkoutMessage($guest, $hotel, $room, self::CONTACT_PHONE)
+            : self::welcomeMessage($guest, $hotel, $room, self::CONTACT_PHONE);
         $phone = trim((string) $stay->customer_phone);
 
         if ($phone === '' || SMSSender::normalizeRecipient($phone) === null) {

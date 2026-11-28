@@ -89,7 +89,7 @@ function stayFixture(array $overrides = []): void
 {
     DB::table('service_centers')->insert([
         'id' => 1,
-        'name' => $overrides['store_name'] ?? 'Bwami Dubai Hotel',
+        'name' => $overrides['store_name'] ?? 'Kimere Resort Hotel',
         'phone' => $overrides['store_phone'] ?? '255712345678',
     ]);
     DB::table('customers')->insert([
@@ -115,11 +115,11 @@ it('builds the welcome and checkout messages from the store and room', function 
         ->and(BookingStaySms::displayStorePhone('255712345678'))->toBe('0712345678')
         ->and(BookingStaySms::displayStorePhone('12'))->toBeNull();
 
-    expect(BookingStaySms::welcomeMessage('Jane Doe', 'Bwami Dubai Hotel', 'Room 101', '0712345678'))
-        ->toBe('Dear Jane Doe, welcome to Bwami Dubai Hotel, Room 101. We hope you enjoy your stay. If there is anything we can do to make your stay memorable please let us know through 0712345678.');
+    expect(BookingStaySms::welcomeMessage('Jane Doe', 'Kimere Resort Hotel', 'Room 101', '0712345678'))
+        ->toBe('Dear Jane Doe, welcome to Kimere Resort Hotel, Room 101. We hope you enjoy your stay. If there is anything we can do to make your stay memorable please let us know through 0712345678.');
 
-    expect(BookingStaySms::checkoutMessage('Jane Doe', 'Bwami Dubai Hotel', 'Room 101', null))
-        ->toBe('Dear Jane Doe, thank you for choosing Bwami Dubai Hotel, Room 101. We hope you enjoyed your stay.');
+    expect(BookingStaySms::checkoutMessage('Jane Doe', 'Kimere Resort Hotel', 'Room 101', null))
+        ->toBe('Dear Jane Doe, thank you for choosing Kimere Resort Hotel, Room 101. We hope you enjoyed your stay.');
 });
 
 it('sends one welcome sms for the first night of a booking', function () {
@@ -141,8 +141,8 @@ it('sends one welcome sms for the first night of a booking', function () {
 
     Http::assertSentCount(1);
     Http::assertSent(fn ($request) => $request['recipient'] === '+255755000111'
-        && str_contains($request['message'], 'welcome to Bwami Dubai Hotel, Room 101')
-        && str_contains($request['message'], '0712345678'));
+        && str_contains($request['message'], 'welcome to Kimere Resort Hotel, Room 101')
+        && str_contains($request['message'], '0678128896'));
 
     $log = DB::table('booking_sms_logs')->first();
     expect($log->sms_type)->toBe('welcome')
@@ -185,5 +185,5 @@ it('logs a checkout gateway failure without throwing', function () {
 
     $log = DB::table('booking_sms_logs')->where('sms_type', 'checkout')->first();
     expect($log->status)->toBe('failed')
-        ->and($log->message)->toBe('Dear Jane Doe, thank you for choosing Bwami Dubai Hotel, Room 101. We hope you enjoyed your stay.');
+        ->and($log->message)->toBe('Dear Jane Doe, thank you for choosing Kimere Resort Hotel, Room 101. We hope you enjoyed your stay. If there is anything we could have done better, please call 0678128896.');
 });
