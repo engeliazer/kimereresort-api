@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\lease;
 
 use App\Http\Controllers\common\BaseController;
+use App\Models\lease\BookingStaySms;
 use App\Models\lease\LeaseSpace;
 use App\Models\sales\OrderDetails;
 use App\Models\sales\Orders;
@@ -15,6 +16,8 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class LeaseBookingDetailController extends BaseController
 {
@@ -865,6 +868,14 @@ class LeaseBookingDetailController extends BaseController
 
             $detailIds = $request->detail_ids;
             $updatedBy = auth()->id(); // Get authenticated user ID from token
+            $welcomeBookings = [];
+            try {
+                $welcomeBookings = BookingStaySms::firstCheckInBookings($detailIds);
+            } catch (Throwable $exception) {
+                Log::warning('Welcome SMS bookings could not be selected', [
+                    'error' => $exception->getMessage(),
+                ]);
+            }
 
             // Simple update: change status to checked-in for the selected IDs
             $updatedCount = DB::table('room_booking_details')
@@ -927,6 +938,8 @@ class LeaseBookingDetailController extends BaseController
                 ])
                 ->whereIn('rbd.id', $detailIds)
                 ->get();
+
+            BookingStaySms::sendWelcomes($welcomeBookings, $updatedBy);
 
             return $this->sendResponse([
                 'status' => 100,
@@ -1404,6 +1417,8 @@ class LeaseBookingDetailController extends BaseController
                     ])
                     ->where('lb.id', $leaseBookingId)
                     ->first();
+
+                BookingStaySms::sendCheckout($leaseBookingId, $updatedBy);
 
                 return $this->sendResponse([
                     'status' => 100,
