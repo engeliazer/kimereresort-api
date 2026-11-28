@@ -94,7 +94,7 @@ class SmsController extends BaseController
             if ($request->recipient == 'staff') {
 //                count season participants
                 $participants = DB::table('users')
-                    ->where('status', '=', 1)
+                    ->where('status', '=', '1')
                     ->get();
                 $recipient = count($participants);
 
