@@ -116,6 +116,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('store-vendors/{id}', [VendorsController::class, 'vendorsPerStore']);
 
     Route::post('send-sms', [SmsController::class, 'sendSms']);
+    Route::post('send-sms/bulk', [SmsController::class, 'sendBulkSms']);
     Route::get('sms/sms-balance', [SmsController::class, 'smsBalance']);
     Route::post('sms/portal-access', [SmsController::class, 'portalAccess']);
 

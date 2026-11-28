@@ -10,6 +10,8 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SmsController extends BaseController
 {
@@ -254,6 +256,141 @@ class SmsController extends BaseController
                 return $this->sendResponse($result, 'Fail', 100);
             }
 
+        }
+    }
+
+    public function sendBulkSms(Request $request): JsonResponse
+    {
+        $prepared = $this->prepareBulkRecipients($request);
+        if (isset($prepared['error'])) {
+            return $this->sendError($prepared['error'], [], 400);
+        }
+
+        $this->storeBulkBatch($request, $prepared);
+
+        $accepted = 0;
+        $failed = 0;
+        foreach ($prepared['recipients'] as $recipient) {
+            $result = SMSService::sendMessage($recipient['number'], $recipient['message'], 'MASTERMAUZO');
+            if (! empty($result['success'])) {
+                $accepted++;
+            } else {
+                $failed++;
+            }
+        }
+
+        if ($failed > 0) {
+            return $this->sendError(
+                'SMS gateway accepted '.$accepted.' of '.count($prepared['recipients']).' recipients',
+                [],
+                502
+            );
+        }
+
+        $label = count($prepared['recipients']) === 1 ? 'recipient' : 'recipients';
+
+        return $this->sendResponse(
+            [
+                'accepted' => $accepted,
+                'failed' => 0,
+                'batch_name' => $prepared['batch_name'],
+            ],
+            'SMS accepted for '.$accepted.' '.$label,
+            100
+        );
+    }
+
+    private function prepareBulkRecipients(Request $request): array
+    {
+        $template = trim((string) ($request->input('message_template') ?? $request->input('message') ?? ''));
+        $batchName = trim((string) $request->input('batch_name', ''));
+
+        if (strlen($batchName) > 255) {
+            return ['error' => 'Batch name must be 255 characters or fewer.'];
+        }
+
+        $recipients = $request->input('recipients');
+        if (! is_array($recipients) || $recipients === []) {
+            return ['error' => 'At least one recipient is required.'];
+        }
+
+        $prepared = [];
+        foreach ($recipients as $index => $recipient) {
+            $position = $index + 1;
+            if (! is_array($recipient)) {
+                return ['error' => 'Recipient '.$position.' is invalid.'];
+            }
+
+            $name = trim((string) ($recipient['name'] ?? ''));
+            $number = $this->validBulkNumber($recipient['number'] ?? $recipient['phone'] ?? null);
+            if ($number === null) {
+                return ['error' => 'Invalid phone number for recipient '.$position.'.'];
+            }
+
+            if ($template === '') {
+                $message = trim((string) ($recipient['message'] ?? ''));
+                if ($message === '') {
+                    return ['error' => 'A message is required.'];
+                }
+            } else {
+                if ($name === '') {
+                    return ['error' => 'Recipient name is missing.'];
+                }
+                $message = str_replace('[NAME]', $name, $template);
+            }
+
+            $prepared[] = [
+                'number' => $number,
+                'name' => $name,
+                'message' => $message,
+            ];
+        }
+
+        return [
+            'batch_name' => $batchName,
+            'template' => $template,
+            'recipients' => $prepared,
+        ];
+    }
+
+    private function validBulkNumber(mixed $value): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $number = trim((string) $value);
+        if (str_starts_with($number, '+')) {
+            $number = substr($number, 1);
+        }
+        $number = preg_replace('/\s+/', '', $number) ?? '';
+
+        return preg_match('/^[1-9][0-9]{7,14}$/', $number) === 1 ? $number : null;
+    }
+
+    private function storeBulkBatch(Request $request, array $prepared): void
+    {
+        $userId = $request->user()?->id;
+        if (! $userId) {
+            return;
+        }
+
+        try {
+            $reference = trim((string) $request->input('request_id', ''));
+            $model = new SMSService();
+            $model->fill([
+                'reference_no' => $reference !== '' ? $reference : SMSService::createReference(),
+                'sms' => $prepared['template'] !== '' ? $prepared['template'] : 'Bulk SMS',
+                'recipient' => $prepared['batch_name'] !== '' ? $prepared['batch_name'] : 'bulk',
+                'recipient_count' => count($prepared['recipients']),
+                'created_by' => $userId,
+                'updated_by' => $userId,
+            ]);
+            $model->save();
+        } catch (Throwable $exception) {
+            Log::warning('SMS batch record could not be saved', [
+                'error' => $exception->getMessage(),
+            ]);
         }
     }
 

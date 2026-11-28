@@ -5,6 +5,7 @@ use App\Models\auth\User;
 use App\Models\notification\SMSService;
 use App\Models\notifications\SMSSender;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -254,6 +255,89 @@ it('reports a balance lookup failure when the gateway response cannot be confirm
 
     expect($failed['error'])->toBe('SMS balance lookup failed')
         ->and($failed)->not->toHaveKey('available_units');
+});
+
+it('registers the authenticated bulk sms route', function () {
+    $this->postJson('/api/send-sms/bulk', [])->assertUnauthorized();
+});
+
+it('personalizes each bulk recipient before sending', function () {
+    Http::fake([
+        '*' => Http::response(acceptedGatewayResponse(), 200),
+    ]);
+
+    $request = Request::create('/api/send-sms/bulk', 'POST', [
+        'batch_name' => 'November welcome messages',
+        'message_template' => 'Dear [NAME], welcome.',
+        'recipients' => [
+            ['number' => '255712345678', 'name' => 'Hamis'],
+            ['number' => '+255787654321', 'name' => 'Asha'],
+        ],
+    ]);
+
+    $response = app(SmsController::class)->sendBulkSms($request);
+    $payload = $response->getData(true);
+
+    expect($response->status())->toBe(200)
+        ->and($payload['success'])->toBeTrue()
+        ->and($payload['status'])->toBe(100)
+        ->and($payload['data']['accepted'])->toBe(2);
+
+    $messages = collect(Http::recorded())->map(fn ($pair) => $pair[0]['message'])->all();
+    expect($messages)->toContain('Dear Hamis, welcome.')
+        ->and($messages)->toContain('Dear Asha, welcome.');
+});
+
+it('rejects an invalid bulk number before calling the gateway', function () {
+    Http::fake();
+
+    $request = Request::create('/api/send-sms/bulk', 'POST', [
+        'message_template' => 'Hello [NAME]',
+        'recipients' => [
+            ['number' => '0700000001', 'name' => 'Hamis'],
+        ],
+    ]);
+
+    $response = app(SmsController::class)->sendBulkSms($request);
+
+    expect($response->status())->toBe(400)
+        ->and($response->getData(true)['message'])->toBe('Invalid phone number for recipient 1.');
+    Http::assertNothingSent();
+});
+
+it('rejects a bulk recipient with no name before calling the gateway', function () {
+    Http::fake();
+
+    $request = Request::create('/api/send-sms/bulk', 'POST', [
+        'message' => 'Hello [NAME]',
+        'recipients' => [
+            ['number' => '255712345678', 'name' => '   '],
+        ],
+    ]);
+
+    $response = app(SmsController::class)->sendBulkSms($request);
+
+    expect($response->status())->toBe(400)
+        ->and($response->getData(true)['message'])->toBe('Recipient name is missing.');
+    Http::assertNothingSent();
+});
+
+it('sends a legacy per-recipient message when no shared template is present', function () {
+    Http::fake([
+        '*' => Http::response(acceptedGatewayResponse(), 200),
+    ]);
+
+    $request = Request::create('/api/send-sms/bulk', 'POST', [
+        'recipients' => [
+            ['phone' => '255712345678', 'message' => 'Hello Hamis'],
+        ],
+    ]);
+
+    $response = app(SmsController::class)->sendBulkSms($request);
+
+    expect($response->getData(true)['success'])->toBeTrue();
+    Http::assertSent(fn ($request) => $request['recipient'] === '+255712345678'
+        && $request['message'] === 'Hello Hamis');
 });
 
 it('registers the authenticated sms balance route', function () {
