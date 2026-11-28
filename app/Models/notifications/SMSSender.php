@@ -2,6 +2,7 @@
 
 namespace App\Models\notifications;
 
+use App\Models\notification\SmsLog;
 use GuzzleHttp\Exception\TransferException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +26,7 @@ class SMSSender extends Model
         $message = (string) ($postData['message'] ?? '');
         $sender = (string) ($postData['source_addr'] ?? config('services.mastercodes.sender', ''));
         $recipients = $postData['recipients'] ?? [];
+        $context = $this->sendContext($postData, $sender);
 
         if (! is_array($recipients) || $recipients === []) {
             return $this->batchResult([], $sender, 'No SMS recipients were provided');
@@ -32,6 +34,12 @@ class SMSSender extends Model
 
         if (! $this->credentialsConfigured()) {
             $this->audit(null, null, $sender, 'failed', 'SMS gateway credentials are not configured');
+            foreach ($recipients as $recipient) {
+                $rawPhone = is_array($recipient) ? ($recipient['dest_addr'] ?? '') : (string) $recipient;
+                $meta = $context;
+                $meta['recipient_name'] = is_array($recipient) ? ($recipient['recipient_name'] ?? null) : null;
+                $this->recordLog($meta, $message, (string) $rawPhone, 'failed', null, null, 'SMS gateway credentials are not configured', null);
+            }
 
             return $this->batchResult([], $sender, 'SMS gateway credentials are not configured');
         }
@@ -39,7 +47,9 @@ class SMSSender extends Model
         $results = [];
         foreach ($recipients as $recipient) {
             $rawPhone = is_array($recipient) ? ($recipient['dest_addr'] ?? '') : (string) $recipient;
-            $results[] = $this->sendOne((string) $rawPhone, $message, $sender);
+            $meta = $context;
+            $meta['recipient_name'] = is_array($recipient) ? ($recipient['recipient_name'] ?? null) : null;
+            $results[] = $this->sendOne((string) $rawPhone, $message, $sender, $meta);
         }
 
         $failed = count(array_filter($results, fn (array $row) => ! $row['success']));
@@ -144,13 +154,14 @@ class SMSSender extends Model
         return null;
     }
 
-    private function sendOne(string $rawPhone, string $message, string $sender): array
+    private function sendOne(string $rawPhone, string $message, string $sender, array $meta): array
     {
         $recipient = self::normalizeRecipient($rawPhone);
         $requestId = (string) Str::uuid();
 
         if ($recipient === null) {
             $this->audit($requestId, $rawPhone, $sender, 'failed', 'Invalid recipient number');
+            $this->recordLog($meta, $message, $rawPhone, 'failed', $requestId, null, 'Invalid recipient number', null);
 
             return $this->messageResult(false, $rawPhone, $requestId, null, 'failed', 'Invalid recipient number');
         }
@@ -188,6 +199,7 @@ class SMSSender extends Model
 
         if ($response === null) {
             $this->audit($requestId, $recipient, $sender, 'failed', $error);
+            $this->recordLog($meta, $message, $recipient, 'failed', $requestId, null, $error, null);
 
             return $this->messageResult(false, $recipient, $requestId, null, 'failed', $error);
         }
@@ -202,9 +214,68 @@ class SMSSender extends Model
             $error = $this->failureReason($response, $decoded, $status);
         }
 
-        $this->audit($requestId, $recipient, $sender, $accepted ? 'sent' : 'failed', $error, $externalId, $response->status());
+        $outcome = $accepted ? 'sent' : 'failed';
+        $this->audit($requestId, $recipient, $sender, $outcome, $error, $externalId, $response->status());
+        $this->recordLog($meta, $message, $recipient, $outcome, $requestId, $externalId, $error, $response->status());
 
-        return $this->messageResult($accepted, $recipient, $requestId, $externalId, $accepted ? 'sent' : 'failed', $error);
+        return $this->messageResult($accepted, $recipient, $requestId, $externalId, $outcome, $error);
+    }
+
+    private function sendContext(array $postData, string $sender): array
+    {
+        $category = $postData['category'] ?? 'single';
+
+        return [
+            'category' => in_array($category, ['single', 'bulk'], true) ? $category : 'single',
+            'batch_name' => $this->limitedText($postData['batch_name'] ?? null, 255),
+            'process_name' => $this->limitedText($postData['process_name'] ?? null, 255),
+            'created_by' => is_numeric($postData['created_by'] ?? null) ? (int) $postData['created_by'] : null,
+            'sender' => $this->limitedText($sender, 255),
+        ];
+    }
+
+    private function recordLog(array $meta, string $message, string $recipient, string $status, ?string $requestId, ?string $externalId, ?string $error, ?int $httpStatus): void
+    {
+        try {
+            SmsLog::query()->create([
+                'recipient' => mb_substr($recipient, 0, 32),
+                'recipient_name' => $this->limitedText($meta['recipient_name'] ?? null, 255),
+                'message' => $message,
+                'status' => $status,
+                'category' => $meta['category'] ?? 'single',
+                'batch_name' => $this->limitedText($meta['batch_name'] ?? null, 255),
+                'provider' => 'mastercodes',
+                'process_name' => $this->limitedText($meta['process_name'] ?? null, 255),
+                'sender' => $this->limitedText($meta['sender'] ?? null, 255),
+                'external_id' => $externalId,
+                'request_id' => $requestId,
+                'api_response_raw' => json_encode([
+                    'http_status' => $httpStatus,
+                    'status' => $status,
+                    'external_id' => $externalId,
+                    'error' => $error,
+                ]),
+                'error_message' => $error,
+                'message_length' => mb_strlen($message),
+                'sms_count' => max(1, (int) ceil(max(1, mb_strlen($message)) / 160)),
+                'created_by' => $meta['created_by'] ?? null,
+            ]);
+        } catch (Throwable $exception) {
+            Log::warning('SMS audit record could not be saved', [
+                'error' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    private function limitedText(mixed $value, int $limit): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim((string) $value);
+
+        return $text === '' ? null : mb_substr($text, 0, $limit);
     }
 
     private function gatewayRequest()

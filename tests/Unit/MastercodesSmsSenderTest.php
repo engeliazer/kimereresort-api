@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\notification\SmsController;
 use App\Models\auth\User;
+use App\Models\notification\SmsLog;
 use App\Models\notification\SMSService;
 use App\Models\notifications\SMSSender;
 use Illuminate\Http\Client\ConnectionException;
@@ -9,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 uses(Tests\TestCase::class);
 
@@ -255,6 +257,99 @@ it('reports a balance lookup failure when the gateway response cannot be confirm
 
     expect($failed['error'])->toBe('SMS balance lookup failed')
         ->and($failed)->not->toHaveKey('available_units');
+});
+
+function useSmsLogTable(): void
+{
+    Schema::dropIfExists('sms_logs');
+    $migration = require database_path('migrations/2026_11_28_234200_create_sms_logs_table.php');
+    $migration->up();
+}
+
+it('registers the authenticated sms reports route', function () {
+    $this->getJson('/api/sms/reports')->assertUnauthorized();
+});
+
+it('rejects an invalid sms report filter', function () {
+    $request = Request::create('/api/sms/reports', 'GET', [
+        'category' => 'broadcast',
+    ]);
+
+    $response = app(SmsController::class)->smsReports($request);
+
+    expect($response->status())->toBe(400)
+        ->and($response->headers->get('Cache-Control'))->toBe('no-store, private')
+        ->and($response->getData(true)['message'])->toBe('category must be single or bulk.');
+});
+
+it('summarizes every matching sms log independently of the page', function () {
+    useSmsLogTable();
+    SmsLog::query()->create([
+        'recipient' => '+255712345678',
+        'recipient_name' => 'Hamis',
+        'message' => 'Dear Hamis, welcome.',
+        'status' => 'sent',
+        'category' => 'bulk',
+        'batch_name' => 'November welcome messages',
+        'provider' => 'mastercodes',
+        'process_name' => 'bulk',
+        'sms_count' => 2,
+        'message_length' => 161,
+    ]);
+    SmsLog::query()->create([
+        'recipient' => '+255787654321',
+        'recipient_name' => 'Asha',
+        'message' => 'Could not send',
+        'status' => 'failed',
+        'category' => 'bulk',
+        'batch_name' => 'November welcome messages',
+        'provider' => 'mastercodes',
+        'process_name' => 'bulk',
+        'sms_count' => 1,
+        'message_length' => 14,
+        'error_message' => 'SMS gateway rejected the message',
+    ]);
+
+    $request = Request::create('/api/sms/reports', 'GET', [
+        'category' => 'bulk',
+        'batch_name' => 'November welcome messages',
+        'recipient_name' => 'Ham',
+        'page' => 1,
+        'per_page' => 20,
+    ]);
+
+    $response = app(SmsController::class)->smsReports($request);
+    $payload = $response->getData(true);
+
+    expect($response->status())->toBe(200)
+        ->and($payload['status'])->toBe('success')
+        ->and($payload['data']['summary'])->toMatchArray([
+            'total_messages' => 1,
+            'sent' => 1,
+            'failed' => 0,
+            'total_sms_count' => 2,
+            'sent_sms_count' => 2,
+            'failed_sms_count' => 0,
+            'unique_recipients' => 1,
+        ])
+        ->and($payload['data']['logs'][0]['recipient_name'])->toBe('Hamis')
+        ->and($payload['data']['logs'][0]['response'])->toBe('Gateway accepted the message');
+});
+
+it('returns zero totals when no sms logs match', function () {
+    useSmsLogTable();
+
+    $response = app(SmsController::class)->smsReports(Request::create('/api/sms/reports', 'GET'));
+    $data = $response->getData(true)['data'];
+
+    expect($data['logs'])->toBe([])
+        ->and($data['summary']['total_messages'])->toBe(0)
+        ->and($data['pagination'])->toMatchArray([
+            'total' => 0,
+            'page' => 1,
+            'per_page' => 20,
+            'total_pages' => 0,
+        ]);
 });
 
 it('registers the authenticated bulk sms route', function () {

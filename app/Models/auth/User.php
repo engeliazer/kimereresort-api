@@ -99,7 +99,10 @@ class User extends Authenticatable
             $message = 'Your Username: '.$userName.' and initial Password: '.$passWord.' Login into HMS and change password.';
         }
 
-        return SMSService::sendMessage($phone, $message, 'MASTERMAUZO');
+        return SMSService::sendMessage($phone, $message, 'MASTERMAUZO', [
+            'category' => 'single',
+            'process_name' => $rest ? 'password-reset' : 'registration',
+        ]);
     }
     public static function generatePassword($length): string
     {

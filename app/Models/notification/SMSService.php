@@ -25,15 +25,20 @@ class SMSService extends Model
         return 'SMS'.date('YmdHis');
     }
 
-    public static function sendMessage($phone,$message,$sentBy): array
+    public static function sendMessage($phone, $message, $sentBy, array $audit = []): array
     {
         $postData = [
             'source_addr' => $sentBy,
             'message' => $message,
+            'category' => $audit['category'] ?? 'single',
+            'batch_name' => $audit['batch_name'] ?? null,
+            'process_name' => $audit['process_name'] ?? null,
+            'created_by' => $audit['created_by'] ?? null,
             'recipients' => [
                 [
                     'recipient_id' => '1',
                     'dest_addr' => $phone,
+                    'recipient_name' => $audit['recipient_name'] ?? null,
                 ],
             ],
         ];

@@ -4,11 +4,13 @@ namespace App\Http\Controllers\notification;
 
 use App\Http\Controllers\common\BaseController;
 use App\Models\DataValidation;
+use App\Models\notification\SmsLog;
 use App\Models\notification\SMSService;
 use App\Models\notifications\SMSSender;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -149,7 +151,12 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->mobile, $sms, 'MASTERMAUZO');
+                                $sendSms = SMSService::sendMessage($participant->mobile, $sms, 'MASTERMAUZO', [
+                                    'category' => 'bulk',
+                                    'process_name' => 'staff',
+                                    'recipient_name' => $fullName,
+                                    'created_by' => $request->created_by,
+                                ]);
                             } catch (Exception $ex) {
                             }
                         }
@@ -168,7 +175,12 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO');
+                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO', [
+                                    'category' => 'bulk',
+                                    'process_name' => $request->recipient,
+                                    'recipient_name' => $fullName,
+                                    'created_by' => $request->created_by,
+                                ]);
                             } catch (Exception $ex) {
                             }
                         }
@@ -190,7 +202,12 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO');
+                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO', [
+                                    'category' => 'bulk',
+                                    'process_name' => $request->recipient,
+                                    'recipient_name' => $fullName,
+                                    'created_by' => $request->created_by,
+                                ]);
                             } catch (Exception $ex) {
                                 $result = [
                                     'status' => 105,
@@ -218,7 +235,12 @@ class SmsController extends BaseController
                             $fullName = ucwords(strtolower($fullName));
                             $sms = str_replace('[NAME]', $fullName, $sms);
                             try {
-                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO');
+                                $sendSms = SMSService::sendMessage($participant->phone, $sms, 'MASTERMAUZO', [
+                                    'category' => 'bulk',
+                                    'process_name' => $request->recipient,
+                                    'recipient_name' => $fullName,
+                                    'created_by' => $request->created_by,
+                                ]);
                             } catch (Exception $ex) {
                                 $result = [
                                     'status' => 105,
@@ -271,7 +293,13 @@ class SmsController extends BaseController
         $accepted = 0;
         $failed = 0;
         foreach ($prepared['recipients'] as $recipient) {
-            $result = SMSService::sendMessage($recipient['number'], $recipient['message'], 'MASTERMAUZO');
+            $result = SMSService::sendMessage($recipient['number'], $recipient['message'], 'MASTERMAUZO', [
+                'category' => $prepared['category'],
+                'batch_name' => $prepared['batch_name'] !== '' ? $prepared['batch_name'] : null,
+                'process_name' => $prepared['category'],
+                'recipient_name' => $recipient['name'] !== '' ? $recipient['name'] : null,
+                'created_by' => $request->user()?->id ?? $request->input('created_by'),
+            ]);
             if (! empty($result['success'])) {
                 $accepted++;
             } else {
@@ -349,6 +377,7 @@ class SmsController extends BaseController
         return [
             'batch_name' => $batchName,
             'template' => $template,
+            'category' => count($prepared) === 1 && $batchName === 'Single SMS' ? 'single' : 'bulk',
             'recipients' => $prepared,
         ];
     }
@@ -392,6 +421,109 @@ class SmsController extends BaseController
                 'error' => $exception->getMessage(),
             ]);
         }
+    }
+
+    public function smsReports(Request $request): JsonResponse
+    {
+        try {
+            $report = SmsLog::report($this->reportFilters($request));
+        } catch (InvalidArgumentException $exception) {
+            return $this->reportError($exception->getMessage(), 400);
+        } catch (Throwable $exception) {
+            Log::warning('SMS report failed', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            return $this->reportError('The SMS report could not be loaded.', 500);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'SMS report retrieved successfully',
+            'data' => $report,
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    private function reportFilters(Request $request): array
+    {
+        $filters = [];
+
+        foreach (['from_date', 'to_date'] as $key) {
+            $value = $request->query($key);
+            if ($value === null || $value === '') {
+                continue;
+            }
+            if (! is_string($value) || ! $this->validReportDate($value)) {
+                throw new InvalidArgumentException($key.' must be a calendar date in YYYY-MM-DD.');
+            }
+            $filters[$key] = $value;
+        }
+
+        if (isset($filters['from_date'], $filters['to_date']) && $filters['from_date'] > $filters['to_date']) {
+            throw new InvalidArgumentException('from_date must be on or before to_date.');
+        }
+
+        $category = $request->query('category');
+        if ($category !== null && $category !== '') {
+            if (! in_array($category, ['single', 'bulk'], true)) {
+                throw new InvalidArgumentException('category must be single or bulk.');
+            }
+            $filters['category'] = $category;
+        }
+
+        $status = $request->query('status');
+        if ($status !== null && $status !== '') {
+            if (! in_array($status, ['sent', 'failed'], true)) {
+                throw new InvalidArgumentException('status must be sent or failed.');
+            }
+            $filters['status'] = $status;
+        }
+
+        foreach (['batch_name', 'recipient_name', 'recipient', 'process_name', 'provider'] as $key) {
+            $value = $request->query($key);
+            if (is_string($value) && trim($value) !== '') {
+                $filters[$key] = trim($value);
+            }
+        }
+
+        $filters['page'] = $this->positiveReportInt($request->query('page'), 1, null, 'page');
+        $filters['per_page'] = $this->positiveReportInt($request->query('per_page'), 20, 100, 'per_page');
+
+        return $filters;
+    }
+
+    private function positiveReportInt(mixed $value, int $default, ?int $cap, string $name): int
+    {
+        if ($value === null || $value === '') {
+            return $default;
+        }
+
+        if (! is_scalar($value) || preg_match('/^[1-9][0-9]*$/', (string) $value) !== 1) {
+            throw new InvalidArgumentException($name.' must be a positive integer.');
+        }
+
+        $number = (int) $value;
+
+        return $cap !== null && $number > $cap ? $cap : $number;
+    }
+
+    private function validReportDate(string $value): bool
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            return false;
+        }
+
+        [$year, $month, $day] = array_map('intval', explode('-', $value));
+
+        return checkdate($month, $day, $year);
+    }
+
+    private function reportError(string $message, int $status): JsonResponse
+    {
+        return response()->json([
+            'status' => 'error',
+            'message' => $message,
+        ], $status)->header('Cache-Control', 'no-store, private');
     }
 
     public function smsBalance(): JsonResponse

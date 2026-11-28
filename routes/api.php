@@ -118,6 +118,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('send-sms', [SmsController::class, 'sendSms']);
     Route::post('send-sms/bulk', [SmsController::class, 'sendBulkSms']);
     Route::get('sms/sms-balance', [SmsController::class, 'smsBalance']);
+    Route::get('sms/reports', [SmsController::class, 'smsReports']);
     Route::post('sms/portal-access', [SmsController::class, 'portalAccess']);
 
     Route::prefix('booking')->group(function () {
