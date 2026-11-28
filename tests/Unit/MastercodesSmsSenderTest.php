@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\notification\SmsController;
 use App\Models\auth\User;
 use App\Models\notification\SMSService;
 use App\Models\notifications\SMSSender;
@@ -253,4 +254,75 @@ it('reports a balance lookup failure when the gateway response cannot be confirm
 
     expect($failed['error'])->toBe('SMS balance lookup failed')
         ->and($failed)->not->toHaveKey('available_units');
+});
+
+it('registers the authenticated sms balance route', function () {
+    $this->getJson('/api/sms/sms-balance')->assertUnauthorized();
+});
+
+it('returns confirmed balance units from the sms balance route handler', function () {
+    Http::fake([
+        'https://api.mastercodes.co.tz/api/v1/gateway/sms/balance' => Http::response([
+            'data' => [
+                'available_units' => 1500,
+                'reserved_units' => 0,
+                'sender_name' => 'MASTERMAUZO',
+                'top_up_url' => 'https://mastercodes.co.tz/account/home/sms?tab=purchase',
+            ],
+        ], 200),
+    ]);
+
+    $response = app(SmsController::class)->smsBalance();
+    $payload = $response->getData(true);
+
+    expect($response->status())->toBe(200)
+        ->and($payload['success'])->toBeTrue()
+        ->and($payload['data']['available_units'])->toBe(1500);
+});
+
+it('returns http 502 when the sms balance cannot be confirmed', function () {
+    Http::fake([
+        '*' => Http::response('nope', 500),
+    ]);
+
+    $response = app(SmsController::class)->smsBalance();
+
+    expect($response->status())->toBe(502)
+        ->and($response->getData(true)['success'])->toBeFalse()
+        ->and($response->getData(true)['message'])->toBe('SMS balance could not be confirmed');
+});
+
+it('returns a validated mastercodes portal link without storing it', function () {
+    Http::fake([
+        'https://api.mastercodes.co.tz/api/v1/gateway/sms/portal-access' => Http::response([
+            'data' => [
+                'url' => 'https://www.mastercodes.co.tz/sms/access#ticket=ONE_TIME_TICKET',
+                'expires_in' => 60,
+            ],
+        ], 200),
+    ]);
+
+    $response = app(SmsController::class)->portalAccess();
+    $payload = $response->getData(true);
+
+    expect($response->status())->toBe(200)
+        ->and($response->headers->get('Cache-Control'))->toBe('no-store, private')
+        ->and($payload['data']['expires_in'])->toBe(60)
+        ->and($payload['data']['url'])->toStartWith('https://www.mastercodes.co.tz/');
+});
+
+it('rejects a portal link that is not an https mastercodes url', function () {
+    Http::fake([
+        '*' => Http::response([
+            'data' => [
+                'url' => 'http://evil.example/sms/access#ticket=ONE_TIME_TICKET',
+                'expires_in' => 60,
+            ],
+        ], 200),
+    ]);
+
+    $response = app(SmsController::class)->portalAccess();
+
+    expect($response->status())->toBe(502)
+        ->and($response->getData(true))->not->toHaveKey('data');
 });

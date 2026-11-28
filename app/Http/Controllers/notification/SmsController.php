@@ -5,6 +5,7 @@ namespace App\Http\Controllers\notification;
 use App\Http\Controllers\common\BaseController;
 use App\Models\DataValidation;
 use App\Models\notification\SMSService;
+use App\Models\notifications\SMSSender;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -254,6 +255,40 @@ class SmsController extends BaseController
             }
 
         }
+    }
+
+    public function smsBalance(): JsonResponse
+    {
+        $balance = (new SMSSender())->checkBalance();
+
+        if (! array_key_exists('available_units', $balance)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'SMS balance could not be confirmed',
+            ], 502);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $balance,
+        ]);
+    }
+
+    public function portalAccess(): JsonResponse
+    {
+        $access = (new SMSSender())->requestPortalAccess();
+
+        if (! isset($access['url'], $access['expires_in'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'SMS portal access could not be confirmed',
+            ], 502)->header('Cache-Control', 'no-store, private');
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $access,
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     function calculateSmsSegments($message) {

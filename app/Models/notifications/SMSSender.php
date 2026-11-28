@@ -79,6 +79,32 @@ class SMSSender extends Model
         return $data;
     }
 
+    public function requestPortalAccess(): array
+    {
+        if (! $this->credentialsConfigured()) {
+            return ['error' => 'SMS portal access could not be confirmed'];
+        }
+
+        try {
+            $response = $this->gatewayRequest()->post($this->endpoint('portal-access'));
+        } catch (ConnectionException|TransferException $exception) {
+            return ['error' => 'SMS portal access could not be confirmed'];
+        }
+
+        $data = $this->responseData($response);
+        $url = is_array($data) ? ($data['url'] ?? null) : null;
+        $expiresIn = is_array($data) ? ($data['expires_in'] ?? null) : null;
+
+        if (! $response->successful() || ! $this->validPortalUrl($url) || ! is_int($expiresIn) || $expiresIn < 1) {
+            return ['error' => 'SMS portal access could not be confirmed'];
+        }
+
+        return [
+            'url' => $url,
+            'expires_in' => $expiresIn,
+        ];
+    }
+
     public static function normalizeRecipient(string $phone): ?string
     {
         $phone = trim($phone);
@@ -190,6 +216,19 @@ class SMSSender extends Model
         ])->connectTimeout(5)
             ->timeout(10)
             ->withoutRedirecting();
+    }
+
+    private function validPortalUrl(mixed $url): bool
+    {
+        if (! is_string($url) || $url === '') {
+            return false;
+        }
+
+        $parts = parse_url($url);
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        return ($parts['scheme'] ?? '') === 'https'
+            && ($host === 'mastercodes.co.tz' || str_ends_with($host, '.mastercodes.co.tz'));
     }
 
     private function credentialsConfigured(): bool
