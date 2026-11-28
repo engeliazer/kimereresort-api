@@ -2,51 +2,314 @@
 
 namespace App\Models\notifications;
 
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
 
 class SMSSender extends Model
 {
     use HasFactory;
 
-
-    public function sendSms($postData): array
+    /**
+     * Send one Mastercodes request per recipient.
+     * source_addr is kept as an audit label and is not sent to the gateway.
+     */
+    public function sendSms(array $postData): array
     {
+        $message = (string) ($postData['message'] ?? '');
+        $sender = (string) ($postData['source_addr'] ?? config('services.mastercodes.sender', ''));
+        $recipients = $postData['recipients'] ?? [];
 
-        $api_key = 'd23fa63bf5686ee1';
-        $secret_key = 'M2JhYjFkN2ZhZDFiMjZmYzczMjkwMzMzMTIwZjFkMjcxMzlhZWRhYTYxY2MwYmU4M2ExN2RkNGM5ZTFkYzQ3Nw==';
-
-        $url = 'https://apisms.beem.africa/v1/send';
-
-        $response = Http::withHeaders(['Authorization' => 'Basic ' . base64_encode("$api_key:$secret_key"), 'Content-Type' => 'application/json',])->post($url, $postData);
-
-        if ($response->failed()) {
-            // Handle error, log or return response
-            return ['message' => $response->body()];
+        if (! is_array($recipients) || $recipients === []) {
+            return $this->batchResult([], $sender, 'No SMS recipients were provided');
         }
 
-        $result = json_decode($response->body(), true);
-        return $result;
+        if (! $this->credentialsConfigured()) {
+            $this->audit(null, null, $sender, 'failed', 'SMS gateway credentials are not configured');
+
+            return $this->batchResult([], $sender, 'SMS gateway credentials are not configured');
+        }
+
+        $results = [];
+        foreach ($recipients as $recipient) {
+            $rawPhone = is_array($recipient) ? ($recipient['dest_addr'] ?? '') : (string) $recipient;
+            $results[] = $this->sendOne((string) $rawPhone, $message, $sender);
+        }
+
+        $failed = count(array_filter($results, fn (array $row) => ! $row['success']));
+        $messageText = $failed === 0
+            ? 'SMS accepted by gateway'
+            : 'SMS gateway did not accept every recipient';
+
+        return $this->batchResult($results, $sender, $messageText);
     }
 
-    public function checkBalance(): JsonResponse|array
+    public function checkBalance(): array
     {
-        $api_key = 'd23fa63bf5686ee1';
-        $secret_key = 'M2JhYjFkN2ZhZDFiMjZmYzczMjkwMzMzMTIwZjFkMjcxMzlhZWRhYTYxY2MwYmU4M2ExN2RkNGM5ZTFkYzQ3Nw==';
-
-        $url = 'https://apisms.beem.africa/public/v1/vendors/balance';
-
-        $response = Http::withHeaders(['Authorization' => 'Basic ' . base64_encode("$api_key:$secret_key"), 'Content-Type' => 'application/json',])->get($url);
-
-        if ($response->failed()) {
-            // Handle error, log or return response
-            return ['error' => $response->body(),
-                'status' => $response->status()];
+        if (! $this->credentialsConfigured()) {
+            return [
+                'error' => 'SMS gateway credentials are not configured',
+                'status' => 0,
+            ];
         }
 
-        $result = json_decode($response->body(), true);
-        return $result['data'];
+        try {
+            $response = $this->gatewayRequest()->get($this->endpoint('balance'));
+        } catch (ConnectionException|TransferException $exception) {
+            return [
+                'error' => 'SMS balance lookup failed',
+                'status' => 0,
+            ];
+        }
+
+        $data = $this->responseData($response);
+        if (! $response->successful() || ! is_array($data) || ! array_key_exists('available_units', $data)) {
+            return [
+                'error' => 'SMS balance lookup failed',
+                'status' => $response->status(),
+            ];
+        }
+
+        return $data;
+    }
+
+    public static function normalizeRecipient(string $phone): ?string
+    {
+        $phone = trim($phone);
+        if ($phone === '') {
+            return null;
+        }
+
+        if (str_starts_with($phone, '+')) {
+            $digits = preg_replace('/\D/', '', $phone);
+
+            return $digits === '' ? null : '+'.$digits;
+        }
+
+        if (str_starts_with($phone, '00')) {
+            $digits = preg_replace('/\D/', '', substr($phone, 2));
+
+            return $digits === '' ? null : '+'.$digits;
+        }
+
+        $digits = preg_replace('/\D/', '', $phone);
+        if ($digits === null || $digits === '') {
+            return null;
+        }
+
+        if (str_starts_with($digits, '0') && strlen($digits) === 10) {
+            return '+255'.substr($digits, 1);
+        }
+
+        if (strlen($digits) === 9) {
+            return '+255'.$digits;
+        }
+
+        if (strlen($digits) > 9) {
+            return '+'.$digits;
+        }
+
+        return null;
+    }
+
+    private function sendOne(string $rawPhone, string $message, string $sender): array
+    {
+        $recipient = self::normalizeRecipient($rawPhone);
+        $requestId = (string) Str::uuid();
+
+        if ($recipient === null) {
+            $this->audit($requestId, $rawPhone, $sender, 'failed', 'Invalid recipient number');
+
+            return $this->messageResult(false, $rawPhone, $requestId, null, 'failed', 'Invalid recipient number');
+        }
+
+        $payload = [
+            'request_id' => $requestId,
+            'recipient' => $recipient,
+            'message' => $message,
+        ];
+
+        $response = null;
+        $error = null;
+
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            try {
+                $response = $this->gatewayRequest()->post($this->endpoint('send'), $payload);
+                $error = null;
+
+                if ($response->serverError() && $attempt === 1) {
+                    usleep(200000);
+                    continue;
+                }
+
+                break;
+            } catch (ConnectionException|TransferException $exception) {
+                $response = null;
+                $error = 'SMS gateway connection failed';
+
+                if ($attempt === 1) {
+                    usleep(200000);
+                    continue;
+                }
+            }
+        }
+
+        if ($response === null) {
+            $this->audit($requestId, $recipient, $sender, 'failed', $error);
+
+            return $this->messageResult(false, $recipient, $requestId, null, 'failed', $error);
+        }
+
+        $decoded = $this->decodeResponse($response);
+        $gatewayMessage = is_array($decoded) ? ($decoded['data']['messages'][0] ?? null) : null;
+        $status = is_array($gatewayMessage) ? ($gatewayMessage['status'] ?? null) : null;
+        $externalId = $this->externalId($decoded, is_array($gatewayMessage) ? $gatewayMessage : null);
+        $accepted = $response->successful() && $status === 'sent';
+
+        if (! $accepted) {
+            $error = $this->failureReason($response, $decoded, $status);
+        }
+
+        $this->audit($requestId, $recipient, $sender, $accepted ? 'sent' : 'failed', $error, $externalId, $response->status());
+
+        return $this->messageResult($accepted, $recipient, $requestId, $externalId, $accepted ? 'sent' : 'failed', $error);
+    }
+
+    private function gatewayRequest()
+    {
+        return Http::withHeaders([
+            'X-Sender-Key' => (string) config('services.mastercodes.key'),
+            'X-Sender-Secret' => (string) config('services.mastercodes.secret'),
+            'Accept' => 'application/json',
+        ])->connectTimeout(5)
+            ->timeout(10)
+            ->withoutRedirecting();
+    }
+
+    private function credentialsConfigured(): bool
+    {
+        return filled(config('services.mastercodes.key')) && filled(config('services.mastercodes.secret'));
+    }
+
+    private function endpoint(string $path): string
+    {
+        $base = rtrim((string) config('services.mastercodes.url'), '/');
+        if (str_ends_with($base, '/send')) {
+            $base = substr($base, 0, -strlen('/send'));
+        }
+
+        return $base.'/'.ltrim($path, '/');
+    }
+
+    private function decodeResponse(Response $response): ?array
+    {
+        try {
+            $decoded = $response->json();
+        } catch (Throwable) {
+            return null;
+        }
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function responseData(Response $response): mixed
+    {
+        $decoded = $this->decodeResponse($response);
+
+        return is_array($decoded) ? ($decoded['data'] ?? null) : null;
+    }
+
+    private function externalId(?array $decoded, ?array $gatewayMessage): ?string
+    {
+        $candidates = [
+            $gatewayMessage['id'] ?? null,
+            $gatewayMessage['message_id'] ?? null,
+            $decoded['data']['id'] ?? null,
+            $decoded['data']['message_id'] ?? null,
+            $decoded['id'] ?? null,
+            $decoded['message_id'] ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_scalar($candidate) && (string) $candidate !== '') {
+                return (string) $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private function failureReason(Response $response, ?array $decoded, mixed $status): string
+    {
+        if ($decoded === null) {
+            return 'SMS gateway returned an invalid response';
+        }
+
+        if (! $response->successful()) {
+            return 'SMS gateway rejected the message';
+        }
+
+        if ($status === null || $status === '') {
+            return 'SMS gateway did not confirm acceptance';
+        }
+
+        return 'SMS gateway status: '.$status;
+    }
+
+    private function audit(?string $requestId, ?string $recipient, string $sender, string $status, ?string $error = null, ?string $externalId = null, ?int $httpStatus = null): void
+    {
+        $context = array_filter([
+            'provider' => 'mastercodes',
+            'request_id' => $requestId,
+            'recipient' => $recipient,
+            'sender' => $sender,
+            'status' => $status,
+            'external_id' => $externalId,
+            'http_status' => $httpStatus,
+            'error' => $error,
+        ], fn ($value) => $value !== null && $value !== '');
+
+        if ($status === 'sent') {
+            Log::info('SMS gateway accepted message', $context);
+
+            return;
+        }
+
+        Log::warning('SMS gateway did not accept message', $context);
+    }
+
+    private function messageResult(bool $success, string $recipient, string $requestId, ?string $externalId, string $status, ?string $error): array
+    {
+        return [
+            'success' => $success,
+            'recipient' => $recipient,
+            'request_id' => $requestId,
+            'external_id' => $externalId,
+            'status' => $status,
+            'error' => $error,
+        ];
+    }
+
+    private function batchResult(array $results, string $sender, string $message): array
+    {
+        $accepted = count(array_filter($results, fn (array $row) => $row['success']));
+
+        return [
+            'success' => $results !== [] && $accepted === count($results),
+            'message' => $message,
+            'provider' => 'mastercodes',
+            'sender' => $sender,
+            'data' => [
+                'results' => $results,
+                'accepted' => $accepted,
+                'failed' => count($results) - $accepted,
+            ],
+        ];
     }
 }

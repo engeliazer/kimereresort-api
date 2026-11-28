@@ -1,0 +1,256 @@
+<?php
+
+use App\Models\auth\User;
+use App\Models\notification\SMSService;
+use App\Models\notifications\SMSSender;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+
+uses(Tests\TestCase::class);
+
+beforeEach(function () {
+    config([
+        'services.mastercodes.key' => 'test-sender-key',
+        'services.mastercodes.secret' => 'test-sender-secret',
+        'services.mastercodes.sender' => 'MASTERMAUZO',
+        'services.mastercodes.url' => 'https://api.mastercodes.co.tz/api/v1/gateway/sms',
+    ]);
+    Event::fake([MessageLogged::class]);
+});
+
+function acceptedGatewayResponse(string $id = 'gw-1'): array
+{
+    return [
+        'data' => [
+            'messages' => [
+                ['status' => 'sent', 'id' => $id],
+            ],
+        ],
+    ];
+}
+
+it('posts a local number to mastercodes and treats sent as acceptance', function () {
+    Http::fake([
+        'https://api.mastercodes.co.tz/api/v1/gateway/sms/send' => function ($request, $options) {
+            expect($options['timeout'])->toBe(10)
+                ->and($options['connect_timeout'])->toBe(5)
+                ->and($options['allow_redirects'])->toBeFalse();
+
+            return Http::response(acceptedGatewayResponse(), 200);
+        },
+    ]);
+
+    $result = (new SMSSender())->sendSms([
+        'source_addr' => 'MASTERMAUZO',
+        'message' => 'Hello from Kimere',
+        'recipients' => [
+            ['recipient_id' => '1', 'dest_addr' => '0712345678'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeTrue()
+        ->and($result['provider'])->toBe('mastercodes')
+        ->and($result['sender'])->toBe('MASTERMAUZO')
+        ->and($result['data']['accepted'])->toBe(1)
+        ->and($result['data']['results'][0]['external_id'])->toBe('gw-1')
+        ->and($result['data']['results'][0]['recipient'])->toBe('+255712345678');
+
+    Http::assertSent(function ($request) {
+        return $request->url() === 'https://api.mastercodes.co.tz/api/v1/gateway/sms/send'
+            && $request->hasHeader('X-Sender-Key', 'test-sender-key')
+            && $request->hasHeader('X-Sender-Secret', 'test-sender-secret')
+            && $request['recipient'] === '+255712345678'
+            && $request['message'] === 'Hello from Kimere'
+            && ! array_key_exists('source_addr', $request->data())
+            && ! array_key_exists('sender', $request->data());
+    });
+
+    Event::assertDispatched(MessageLogged::class, function ($log) {
+        $encoded = json_encode($log->context);
+
+        return $log->level === 'info'
+            && ($log->context['provider'] ?? null) === 'mastercodes'
+            && ! str_contains($encoded, 'Hello from Kimere')
+            && ! str_contains($encoded, 'test-sender-secret');
+    });
+});
+
+it('preserves an explicit international number', function () {
+    Http::fake([
+        '*' => Http::response(acceptedGatewayResponse(), 200),
+    ]);
+
+    SMSService::sendMessage('+254712345678', 'International', 'MASTERMAUZO');
+
+    Http::assertSent(fn ($request) => $request['recipient'] === '+254712345678');
+});
+
+it('prefixes stored tanzanian numbers with +255', function (string $phone) {
+    expect(SMSSender::normalizeRecipient($phone))->toBe('+255712345678');
+})->with([
+    '0712345678',
+    '712345678',
+    '255712345678',
+    '+255712345678',
+]);
+
+it('retries a server error once with the same request id', function () {
+    Http::fakeSequence()
+        ->push(['error' => 'unavailable'], 500)
+        ->push(acceptedGatewayResponse('gw-retry'), 200);
+
+    $result = (new SMSSender())->sendSms([
+        'source_addr' => 'MASTERMAUZO',
+        'message' => 'Retry me',
+        'recipients' => [
+            ['dest_addr' => '255712345678'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeTrue()
+        ->and($result['data']['results'][0]['external_id'])->toBe('gw-retry');
+
+    Http::assertSentCount(2);
+    $recorded = Http::recorded();
+    expect($recorded[0][0]['request_id'])->toBe($recorded[1][0]['request_id']);
+});
+
+it('retries a connection failure once', function () {
+    $attempts = 0;
+    Http::fake(function () use (&$attempts) {
+        $attempts++;
+        if ($attempts === 1) {
+            throw new ConnectionException('timed out');
+        }
+
+        return Http::response(acceptedGatewayResponse(), 200);
+    });
+
+    $result = (new SMSSender())->sendSms([
+        'message' => 'Timeout',
+        'recipients' => [
+            ['dest_addr' => '+255712345678'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeTrue()
+        ->and($attempts)->toBe(2);
+});
+
+it('does not retry a rejected gateway status', function () {
+    Http::fake([
+        '*' => Http::response([
+            'data' => ['messages' => [['status' => 'rejected']]],
+        ], 200),
+    ]);
+
+    $result = (new SMSSender())->sendSms([
+        'message' => 'No',
+        'recipients' => [
+            ['dest_addr' => '0712345678'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeFalse()
+        ->and($result['data']['failed'])->toBe(1);
+    Http::assertSentCount(1);
+});
+
+it('fails an invalid gateway payload without treating it as sent', function () {
+    Http::fake([
+        '*' => Http::response('not-json', 200),
+    ]);
+
+    $result = (new SMSSender())->sendSms([
+        'message' => 'Broken',
+        'recipients' => [
+            ['dest_addr' => '0712345678'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeFalse()
+        ->and($result['data']['results'][0]['error'])->toBe('SMS gateway returned an invalid response');
+});
+
+it('does not call the gateway when credentials are missing', function () {
+    config([
+        'services.mastercodes.key' => '',
+        'services.mastercodes.secret' => '',
+    ]);
+    Http::fake();
+
+    $result = (new SMSSender())->sendSms([
+        'message' => 'Missing',
+        'recipients' => [
+            ['dest_addr' => '0712345678'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeFalse()
+        ->and($result['message'])->toBe('SMS gateway credentials are not configured');
+    Http::assertNothingSent();
+});
+
+it('requires every recipient to be accepted', function () {
+    Http::fakeSequence()
+        ->push(acceptedGatewayResponse('one'), 200)
+        ->push(['data' => ['messages' => [['status' => 'failed']]]], 200);
+
+    $result = (new SMSSender())->sendSms([
+        'message' => 'Batch',
+        'recipients' => [
+            ['dest_addr' => '0712345678'],
+            ['dest_addr' => '0787654321'],
+        ],
+    ]);
+
+    expect($result['success'])->toBeFalse()
+        ->and($result['data']['accepted'])->toBe(1)
+        ->and($result['data']['failed'])->toBe(1);
+    Http::assertSentCount(2);
+    expect(Http::recorded()[0][0]['request_id'])->not->toBe(Http::recorded()[1][0]['request_id']);
+});
+
+it('sends password reset text through mastercodes', function () {
+    Http::fake([
+        '*' => Http::response(acceptedGatewayResponse(), 200),
+    ]);
+
+    $result = User::sendResetPassword('255712345678', '12345', 'user@example.com');
+
+    expect($result['success'])->toBeTrue();
+    Http::assertSent(function ($request) {
+        return $request['recipient'] === '+255712345678'
+            && str_contains($request['message'], '12345')
+            && ! isset($request['source_addr']);
+    });
+});
+
+it('returns a zero balance when the gateway confirms it', function () {
+    Http::fake([
+        'https://api.mastercodes.co.tz/api/v1/gateway/sms/balance' => Http::response([
+            'data' => [
+                'available_units' => 0,
+                'reserved_units' => 0,
+                'sender_name' => 'MASTERMAUZO',
+            ],
+        ], 200),
+    ]);
+
+    $balance = (new SMSSender())->checkBalance();
+
+    expect($balance['available_units'])->toBe(0);
+});
+
+it('reports a balance lookup failure when the gateway response cannot be confirmed', function () {
+    Http::fake([
+        '*' => Http::response('nope', 502),
+    ]);
+
+    $failed = (new SMSSender())->checkBalance();
+
+    expect($failed['error'])->toBe('SMS balance lookup failed')
+        ->and($failed)->not->toHaveKey('available_units');
+});

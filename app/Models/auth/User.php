@@ -3,7 +3,7 @@
 namespace App\Models\auth;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
-use App\Models\notifications\SMSSender;
+use App\Models\notification\SMSService;
 use Exception;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -93,37 +93,13 @@ class User extends Authenticatable
 
     protected static function sendInitialPassword($phone,$passWord,$userName,$rest = false): array
     {
-//        $postData = [];
-
-        if ($rest){
-            $postData = [
-                'source_addr' => 'MASTERMAUZO',
-                'encoding' => 0,
-                'schedule_time' => '',
-                'message' => 'Your Password has been reset. Your new Password: '.$passWord.' Login into HMS and change password.',
-                'recipients' => [
-                    ['recipient_id' => '1',
-                        'dest_addr' => $phone
-                    ],
-                ]
-            ];
-        }else {
-            $postData = [
-                'source_addr' => 'MASTERMAUZO',
-                'encoding' => 0,
-                'schedule_time' => '',
-                'message' => 'Your Username: ' . $userName . ' and initial Password: ' . $passWord . ' Login into HMS and change password.',
-                'recipients' => [
-                    ['recipient_id' => '1',
-                        'dest_addr' => $phone
-                    ],
-                ]
-            ];
+        if ($rest) {
+            $message = 'Your Password has been reset. Your new Password: '.$passWord.' Login into HMS and change password.';
+        } else {
+            $message = 'Your Username: '.$userName.' and initial Password: '.$passWord.' Login into HMS and change password.';
         }
 
-        $modelSMS = new SMSSender();
-        return $modelSMS->sendSms($postData);
-
+        return SMSService::sendMessage($phone, $message, 'MASTERMAUZO');
     }
     public static function generatePassword($length): string
     {

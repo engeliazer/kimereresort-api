@@ -31,4 +31,15 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+    | Mastercodes determines the actual sender from these credentials.
+    | The sender value is only an audit label.
+    */
+    'mastercodes' => [
+        'key' => env('MASTERCODES_SMS_SENDER_KEY'),
+        'secret' => env('MASTERCODES_SMS_SENDER_SECRET'),
+        'sender' => env('MASTERCODES_SMS_SENDER', 'MASTERMAUZO'),
+        'url' => env('MASTERCODES_SMS_API_URL', 'https://api.mastercodes.co.tz/api/v1/gateway/sms'),
+    ],
+
 ];

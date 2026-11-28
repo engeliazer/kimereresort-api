@@ -2,7 +2,6 @@
 
 namespace App\Models\notification;
 
-use App\Models\auth\User;
 use App\Models\notifications\SMSSender;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -28,22 +27,18 @@ class SMSService extends Model
 
     public static function sendMessage($phone,$message,$sentBy): array
     {
-
-        $phoneNo = User::getPhone($phone);
         $postData = [
             'source_addr' => $sentBy,
-            'encoding' => 0,
-            'schedule_time' => '',
             'message' => $message,
             'recipients' => [
-                ['recipient_id' => '1',
-                    'dest_addr' => $phoneNo
+                [
+                    'recipient_id' => '1',
+                    'dest_addr' => $phone,
                 ],
-            ]
+            ],
         ];
 
         $modelSMS = new SMSSender();
         return $modelSMS->sendSms($postData);
-
     }
 }
